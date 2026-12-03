@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-poll-remote-query"
+description = "Enables the poll_remote_query command without any pre-configured scope."
+commands.allow = ["poll_remote_query"]
+
+[[permission]]
+identifier = "deny-poll-remote-query"
+description = "Denies the poll_remote_query command without any pre-configured scope."
+commands.deny = ["poll_remote_query"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-mysql-ddl"
+description = "Enables the apply_mysql_ddl command without any pre-configured scope."
+commands.allow = ["apply_mysql_ddl"]
+
+[[permission]]
+identifier = "deny-apply-mysql-ddl"
+description = "Denies the apply_mysql_ddl command without any pre-configured scope."
+commands.deny = ["apply_mysql_ddl"]

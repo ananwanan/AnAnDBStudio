@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browse-remote-table"
+description = "Enables the browse_remote_table command without any pre-configured scope."
+commands.allow = ["browse_remote_table"]
+
+[[permission]]
+identifier = "deny-browse-remote-table"
+description = "Denies the browse_remote_table command without any pre-configured scope."
+commands.deny = ["browse_remote_table"]

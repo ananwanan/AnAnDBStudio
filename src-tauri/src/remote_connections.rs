@@ -82,7 +82,7 @@ impl RemoteManager {
         let reserved = {
             let entries = self.entries.lock().map_err(|_| internal())?;
             self.opening
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |opening| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |opening| {
                     (opening + (entries.len() as u64) < MAX_CONNECTIONS).then_some(opening + 1)
                 })
                 .map_err(|_| {
@@ -132,7 +132,7 @@ impl RemoteManager {
         } else {
             let value = self
                 .next_id
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                     value.checked_add(1)
                 })
                 .map_err(|_| internal())?;

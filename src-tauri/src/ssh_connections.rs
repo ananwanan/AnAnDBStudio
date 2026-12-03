@@ -63,7 +63,7 @@ impl Drop for HandshakeReservation<'_> {
 impl SshFiles {
     fn reserve_handshake(&self) -> Result<HandshakeReservation<'_>, AppError> {
         self.pending
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |pending| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |pending| {
                 (pending < MAX_SSH_HANDSHAKES).then_some(pending + 1)
             })
             .map_err(|_| {
@@ -256,7 +256,7 @@ mod tests {
                 .is_err()
         );
         files
-            .0
+            .selected
             .lock()
             .unwrap()
             .get_mut(&selected.token)

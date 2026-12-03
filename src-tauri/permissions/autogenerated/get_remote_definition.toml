@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-remote-definition"
+description = "Enables the get_remote_definition command without any pre-configured scope."
+commands.allow = ["get_remote_definition"]
+
+[[permission]]
+identifier = "deny-get-remote-definition"
+description = "Denies the get_remote_definition command without any pre-configured scope."
+commands.deny = ["get_remote_definition"]
