@@ -22,10 +22,10 @@ jobs:
             command: cargo test --locked -p anandb-driver-pg --test live
           - database: mysql
             port: 13306
-            command: cargo test --locked -p anandb-driver-mysql --test server -- --ignored
+            command: cargo test --locked -p anandb-driver-mysql --test server --test trigger -- --ignored
           - database: mariadb
             port: 13307
-            command: cargo test --locked -p anandb-driver-mysql --test server -- --ignored
+            command: cargo test --locked -p anandb-driver-mysql --test server --test trigger -- --ignored
     env:
       ANANDB_TEST_PG_HOST: 127.0.0.1
       ANANDB_TEST_PG_PORT: 15432
