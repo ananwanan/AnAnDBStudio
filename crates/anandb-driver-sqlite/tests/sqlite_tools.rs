@@ -456,3 +456,43 @@ fn imports_external_json_object_rows_and_rejects_duplicate_keys() {
         1
     );
 }
+
+#[test]
+fn data_only_dump_retains_the_destination_autoincrement_high_water_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.sqlite");
+    let target = dir.path().join("target.sqlite");
+    let script = dir.path().join("dump.sql");
+    let _source_db = fixture(
+        &source,
+        "
+        CREATE TABLE sample(id INTEGER PRIMARY KEY AUTOINCREMENT);
+        INSERT INTO sample VALUES (10);
+    ",
+    );
+    let target_db = fixture(
+        &target,
+        "
+        CREATE TABLE sample(id INTEGER PRIMARY KEY AUTOINCREMENT);
+        INSERT INTO sample VALUES (100);
+        DELETE FROM sample;
+    ",
+    );
+    let source_worker = worker(&source);
+    let target_worker = worker(&target);
+    let jobs = TaskRegistry::default();
+    done(run(
+        &source_worker,
+        &jobs,
+        ToolRequest::Dump {
+            tables: Vec::new(),
+            mode: DumpMode::Data,
+            path: script.clone(),
+        },
+    ));
+    done(run(&target_worker, &jobs, ToolRequest::ImportSql(script)));
+    target_db
+        .execute("INSERT INTO sample DEFAULT VALUES", [])
+        .unwrap();
+    assert_eq!(target_db.last_insert_rowid(), 101);
+}

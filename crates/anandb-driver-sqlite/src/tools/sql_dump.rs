@@ -129,17 +129,8 @@ pub(super) fn export(
                     continue;
                 }
                 let name = Cell::Text { value: name };
-                write!(output, "DELETE FROM main.sqlite_sequence WHERE name = ")?;
-                name.sql_literal(&mut output)?;
-                writeln!(output, ";")?;
-                write!(
-                    output,
-                    "INSERT INTO main.sqlite_sequence(name,seq) VALUES ("
-                )?;
-                name.sql_literal(&mut output)?;
-                write!(output, ",")?;
-                Cell::from_value(row.get_ref(1)?).sql_literal(&mut output)?;
-                writeln!(output, ");")?;
+                let sequence = Cell::from_value(row.get_ref(1)?);
+                write_sequence(&mut output, mode, &name, &sequence)?;
             }
         }
     }
@@ -158,6 +149,51 @@ pub(super) fn export(
         rows,
         ..TaskOutput::default()
     })
+}
+
+fn write_sequence(
+    output: &mut impl Write,
+    mode: DumpMode,
+    name: &Cell,
+    sequence: &Cell,
+) -> Result<(), ToolError> {
+    if mode == DumpMode::Data {
+        if !matches!(sequence, Cell::Integer { .. }) {
+            return Err(ToolError::invalid("AUTOINCREMENT state is not an integer"));
+        }
+        write!(
+            output,
+            "UPDATE main.sqlite_sequence SET seq = max(coalesce(CAST(seq AS INTEGER), 0), "
+        )?;
+        sequence.sql_literal(output)?;
+        write!(output, ") WHERE name = ")?;
+        name.sql_literal(output)?;
+        writeln!(output, ";")?;
+
+        write!(output, "INSERT INTO main.sqlite_sequence(name,seq) SELECT ")?;
+        name.sql_literal(output)?;
+        write!(output, ",")?;
+        sequence.sql_literal(output)?;
+        write!(
+            output,
+            " WHERE NOT EXISTS (SELECT 1 FROM main.sqlite_sequence WHERE name = "
+        )?;
+        name.sql_literal(output)?;
+        writeln!(output, ");")?;
+    } else {
+        write!(output, "DELETE FROM main.sqlite_sequence WHERE name = ")?;
+        name.sql_literal(output)?;
+        writeln!(output, ";")?;
+        write!(
+            output,
+            "INSERT INTO main.sqlite_sequence(name,seq) VALUES ("
+        )?;
+        name.sql_literal(output)?;
+        write!(output, ",")?;
+        sequence.sql_literal(output)?;
+        writeln!(output, ");")?;
+    }
+    Ok(())
 }
 
 fn write_rows(
