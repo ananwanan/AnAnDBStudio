@@ -40,7 +40,7 @@ export function setQueryHistoryMode(mode: HistoryMode) {
   notify({ ...snapshot, history, historyMode: mode });
 }
 
-function recordHistory(entry: HistoryEntry) {
+export function recordQueryHistory(entry: HistoryEntry) {
   if (snapshot.historyMode === "disabled") return;
   const history = [entry, ...snapshot.history].slice(0, HISTORY_LIMIT);
   writeHistory(snapshot.historyMode, history);
@@ -73,7 +73,7 @@ export async function executeSql(draftId: string, connectionId: string, sql: str
       if (job.id !== jobId) throw new Error("Query job identifier mismatch");
       if (job.result) {
         update(draftId, { result: job.result, running: false });
-        recordHistory({
+        recordQueryHistory({
           sql, connectionId, status: job.result.status, time: new Date().toISOString(),
           elapsedMs: job.result.elapsedMs, statementCount: job.result.statements.length,
         });

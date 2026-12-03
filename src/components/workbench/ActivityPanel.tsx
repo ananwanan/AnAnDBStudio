@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { ToolHistory } from "@/components/sqlite-tools/ToolHistory";
+import { cancelTool } from "@/services/sqlite-tools";
+import { useSqliteToolTasks } from "@/stores/sqlite-tool-tasks";
+import { useRemoteConnections } from "@/stores/remote-workspace";
 import { Button } from "@/components/ui/button";
 import { useWorkbenchText } from "@/i18n/workbench";
 import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
@@ -11,11 +16,14 @@ export function ActivityPanel({ containerApi }: IDockviewPanelProps) {
   const { connections, schemas, closingIds } = useSqliteWorkspace();
   const { executions } = useSqlExecution();
   const { drafts } = useSqlDrafts();
+  const remotes = useRemoteConnections();
+  const { tasks, error: toolError } = useSqliteToolTasks();
+  const [cancelError, setCancelError] = useState("");
 
   return <section aria-label={text.activity} className="h-full overflow-auto bg-background p-3 text-sm">
     <div className="space-y-2">
       <h2 className="font-semibold">连接状态</h2>
-      {connections.length === 0 && <p className="text-xs text-muted-foreground">当前没有打开的 SQLite 连接。</p>}
+      {connections.length === 0 && remotes.length === 0 && <p className="text-xs text-muted-foreground">当前没有打开的连接。</p>}
       {connections.map(connection => {
         const state = schemas[connection.id];
         const closing = closingIds.includes(connection.id);
@@ -35,6 +43,17 @@ export function ActivityPanel({ containerApi }: IDockviewPanelProps) {
           </details>}
         </div>;
       })}
+      {remotes.map(connection => <div key={connection.id} className="rounded border p-2">
+        <span>{connection.info.database} · {connection.config.host} · {connection.info.dialect}</span>
+        <span className="ml-2 text-xs text-muted-foreground">{connection.connected ? "已连接" : "已断开"}</span>
+      </div>)}
+    </div>
+    <div className="mt-4 space-y-2 border-t pt-3 text-xs">
+      {(toolError || cancelError) && <p role="alert" className="text-destructive">{toolError || cancelError}</p>}
+      <ToolHistory tasks={tasks} onCancel={id => {
+        setCancelError("");
+        void cancelTool(id).catch(failure => setCancelError(failure instanceof Error ? failure.message : "无法取消任务。"));
+      }} />
     </div>
     <div className="mt-4 space-y-2">
       <h2 className="font-semibold">查询活动</h2>

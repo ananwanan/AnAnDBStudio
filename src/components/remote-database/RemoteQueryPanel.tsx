@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { SqlTools } from "@/components/sql-tools/SqlTools";
+import { useSqlExecution, recordQueryHistory } from "@/stores/sql-execution";
 import { Button } from "@/components/ui/button";
-import { cancelRemoteQuery, getRemoteResultPage, pollRemoteQuery, startRemoteQuery } from "@/services/remote-database";
+import { cancelRemoteQuery, getRemoteResultPage, getRemoteSchema, pollRemoteQuery, startRemoteQuery } from "@/services/remote-database";
 import type { RemoteJobStatus, RemoteResultPage } from "@/services/remote-protocol";
 import { refreshRemoteConnections, useRemoteConnections } from "@/stores/remote-workspace";
 import { RemoteGrid } from "./RemoteGrid";
@@ -24,12 +26,15 @@ export function RemoteQueryPanel({ api, params }: IDockviewPanelProps<{ connecti
   const [status, setStatus] = useState<RemoteJobStatus>();
   const [error, setError] = useState("");
   const [marker, setMarker] = useState<{ offset: number; message: string }>();
-  const [history, setHistory] = useState<string[]>([]);
+  const { history: recent } = useSqlExecution();
+  const history = recent.filter(item => item.connectionId === id && item.sql);
+  const [selection, setSelection] = useState({ sql: "", offset: 0 });
+  const [completionItems, setCompletionItems] = useState<readonly string[]>();
+  const [catalogPending, setCatalogPending] = useState(false);
   const [statement, setStatement] = useState(0);
   const [offsets, setOffsets] = useState([0]);
   const [page, setPage] = useState<RemoteResultPage>();
   const executed = useRef({ text: "", offset: 0 });
-  const selected = useRef({ text: "", offset: 0 });
   const activeJob = useRef<string | undefined>(undefined);
   const mounted = useRef(false);
   const offset = offsets[offsets.length - 1] ?? 0;
@@ -60,6 +65,11 @@ export function RemoteQueryPanel({ api, params }: IDockviewPanelProps<{ connecti
           return;
         }
         activeJob.current = undefined;
+        recordQueryHistory({
+          sql: executed.current.text, connectionId: id, time: new Date().toISOString(),
+          elapsedMs: next.elapsedMs, statementCount: next.results.length,
+          status: next.error ? next.error.kind === "cancelled" ? "cancelled" : next.error.kind === "timed_out" ? "timedOut" : "failed" : "completed",
+        });
         if (next.error) {
           setError(next.error.sqlState ? `[${next.error.sqlState}] ${next.error.message}` : next.error.message);
           if (next.error.position && executed.current.text) {
@@ -115,7 +125,6 @@ export function RemoteQueryPanel({ api, params }: IDockviewPanelProps<{ connecti
       }
       activeJob.current = next;
       setJob(next);
-      setHistory(previous => [text, ...previous.filter(item => item !== text)].slice(0, 20));
     } catch (failure) {
       setError(explainError(failure));
     } finally {
@@ -134,8 +143,7 @@ export function RemoteQueryPanel({ api, params }: IDockviewPanelProps<{ connecti
   return <section className="flex h-full min-h-0 flex-col text-sm" aria-label="远程数据库 SQL 编辑器">
     <div className="flex flex-wrap items-center gap-2 border-b p-2">
       <Button size="sm" disabled={waiting || !connection.connected} onClick={() => {
-        const selection = selected.current;
-        void run(selection.text || sql, selection.text ? selection.offset : 0);
+        void run(selection.sql || sql, selection.sql ? selection.offset : 0);
       }}>执行</Button>
       <Button size="sm" variant="outline" disabled={!job || !waiting} onClick={() => void cancel()}>取消</Button>
       <label className="flex items-center gap-1"><input type="checkbox" checked={script} disabled={waiting}
@@ -146,17 +154,30 @@ export function RemoteQueryPanel({ api, params }: IDockviewPanelProps<{ connecti
           if (Number.isInteger(value) && value >= 1 && value <= 300) setTimeoutSeconds(value);
         }} /></label>
       <select disabled={waiting || history.length === 0} aria-label="会话查询历史" className="max-w-48 rounded border bg-background" value=""
-        onChange={event => { const item = history[Number(event.target.value)]; if (item) setSql(item); }}>
+        onChange={event => { const item = history[Number(event.target.value)]; if (item) setSql(item.sql); }}>
         <option value="">会话查询历史</option>
-        {history.map((item, index) => <option key={index} value={index}>{item.slice(0, 96)}</option>)}
+        {history.map((item, index) => <option key={index} value={index}>{item.sql.slice(0, 96)}</option>)}
       </select>
+      <Button size="sm" variant="outline" disabled={waiting || catalogPending || !connection.connected} onClick={() => {
+        if (!id) return;
+        setCatalogPending(true);
+        void getRemoteSchema(id).then(schema => {
+          if (!mounted.current) return;
+          setCompletionItems(schema.objects.filter(object => object.kind === "table" || object.kind === "view")
+            .flatMap(object => [object.namespace, object.name, ...object.columns.map(column => column.name)]));
+        }, failure => {
+          if (mounted.current) setError(explainError(failure));
+        }).finally(() => { if (mounted.current) setCatalogPending(false); });
+      }}>{catalogPending ? "读取结构…" : "加载结构补全"}</Button>
       {!connection.connected && <span>连接已断开</span>}
     </div>
+    <SqlTools value={sql} selection={selection} replaceValue={setSql} running={waiting} dialect={connection.info.dialect} />
     <div className="h-1/3 min-h-32 border-b">
       <Suspense fallback={<p>编辑器载入中…</p>}>
         <Editor id={api.id} language={connection.info.dialect === "postgresql" ? "pgsql" : "mysql"}
           value={sql} onChange={value => { setSql(value); setMarker(undefined); }}
-          onSelection={(text, offset) => { selected.current = { text, offset }; }}
+          onSelection={(text, offset) => setSelection({ sql: text, offset })}
+          completionItems={completionItems}
           onRun={(text, start) => void run(text, start)} error={marker} />
       </Suspense>
     </div>
