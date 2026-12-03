@@ -338,6 +338,67 @@ impl ConnectionWorker {
             .map_err(|_| "Worker stopped before returning schema change status")?
     }
 
+    pub fn start_tool(
+        &self,
+        registry: &crate::tools::TaskRegistry,
+        connection_id: String,
+        request: crate::tools::ToolRequest,
+        timeout_ms: u64,
+    ) -> Result<String, crate::tools::ToolError> {
+        use crate::tools::{ToolError, ToolErrorCode, ToolRequest, registry_error};
+
+        let mut state = self.state.lock().map_err(|_| registry_error())?;
+        if state.busy || state.closed {
+            return Err(ToolError::new(
+                ToolErrorCode::Busy,
+                "Connection is closed or busy",
+            ));
+        }
+        let result = if let ToolRequest::ExportResult { session_id, .. } = &request {
+            let id = result_id(session_id).map_err(|error| ToolError::invalid(error.message))?;
+            let session = self
+                .sessions
+                .lock()
+                .map_err(|_| registry_error())?
+                .get(id)
+                .map_err(|error| ToolError::invalid(error.message))?;
+            Some(session)
+        } else {
+            None
+        };
+        let restore = matches!(request, ToolRequest::Restore(_));
+        let shared = Arc::clone(&self.state);
+        let sessions = Arc::clone(&self.sessions);
+        let (id, job) = registry.register(
+            connection_id,
+            request.kind(),
+            timeout_ms,
+            Arc::clone(&self.closed),
+        )?;
+        let task = Arc::clone(&job);
+        let run = move |db: &mut rusqlite::Connection| {
+            task.running();
+            let outcome = crate::tools::run(db, request, result.as_deref(), &task);
+            if restore
+                && outcome.is_ok()
+                && let Ok(mut sessions) = sessions.lock()
+            {
+                sessions.clear_tables();
+            }
+            if let Ok(mut state) = shared.lock() {
+                state.busy = false;
+            }
+            task.finish(outcome);
+        };
+        state.busy = true;
+        if self.sender.send(Request::Browse(Box::new(run))).is_err() {
+            state.busy = false;
+            job.finish(Err(registry_error()));
+            return Err(registry_error());
+        }
+        Ok(id)
+    }
+
     pub fn close(&self) -> Result<(), String> {
         let (sender, receiver) = mpsc::sync_channel(1);
         {

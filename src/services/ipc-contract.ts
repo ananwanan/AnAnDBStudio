@@ -1,4 +1,5 @@
 import type { Channel } from "@tauri-apps/api/core";
+import type { FileKind, ToolFile, ToolTask } from "./tool-protocol";
 import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
@@ -154,6 +155,10 @@ interface CommitSchemaChangeArgs {
 export interface IpcCommands {
     plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
     commit_sqlite_schema_change: { args: CommitSchemaChangeArgs; result: SchemaChangePlan };
+    pick_sqlite_tool_file: { args: { mode: "input" | "output"; kind: FileKind }; result: ToolFile | null };
+    start_sqlite_tool: { args: { id: string; payload: string; confirmed: boolean; timeoutMs: number }; result: string };
+    list_sqlite_tools: { args: undefined; result: ToolTask[] };
+    cancel_sqlite_tool: { args: { jobId: string }; result: void };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };

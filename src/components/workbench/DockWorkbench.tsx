@@ -15,6 +15,8 @@ import {
 } from "@/lib/dock-layout";
 import { closeDataTab, openDataTab, removeRestoredDataTabs } from "@/lib/data-tabs";
 import { openSqliteSchemaDesigner, SchemaDesignerPanel } from "@/components/schema-designer/SchemaDesignerPanel";
+import { SqliteToolsPanel } from "@/components/sqlite-tools/SqliteToolsPanel";
+import { openSqliteTools } from "@/components/sqlite-tools/open-tools";
 import { CreateTablePanel } from "@/components/schema-designer/CreateTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
 import { reconcileSqlTabs } from "@/lib/sql-tabs";
@@ -58,6 +60,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
         if (name !== undefined) openSqliteSchemaDesigner(containerApi, connectionId, { kind, name });
         else if (kind !== "table") openSqliteSchemaDesigner(containerApi, connectionId, { kind });
       }}
+      onOpenTools={connectionId => openSqliteTools(containerApi, connectionId)}
       onCreateTable={connectionId => {
         const id = `schema-create-${connectionId}`;
         const existing = containerApi.getPanel(id);
@@ -73,6 +76,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     results: ResultsPanel,
     "sql-editor": SqlEditorPanel,
     "data-result": DataResultPanel,
+    "sqlite-tools": SqliteToolsPanel,
     "create-table": CreateTablePanel,
     "schema-designer": SchemaDesignerPanel,
   }), [onNewConnection]);
@@ -84,7 +88,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     reconcileSqlTabs(instance);
     removeRestoredDataTabs(instance);
     for (const panel of [...instance.panels]) {
-      if (panel.id.startsWith("schema-create-") || panel.id.startsWith("schema-design-")) instance.removePanel(panel);
+      if (panel.id.startsWith("schema-create-") || panel.id.startsWith("schema-design-") || panel.id.startsWith("sqlite-tools-")) instance.removePanel(panel);
     }
     setApi(instance);
     onApiReady(instance);

@@ -9,6 +9,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(connections::ConnectionManager::default()))
+        .manage(Arc::new(commands::tools::ToolFiles::default()))
+        .manage(Arc::new(
+            anandb_driver_sqlite::tools::TaskRegistry::default(),
+        ))
         .invoke_handler(tauri::generate_handler![
             commands::app_info::get_app_info,
             commands::app_info::check_ipc_protocol,
@@ -29,6 +33,10 @@ pub fn run() {
             commands::export::export_sqlite_selection,
             commands::connections::commit_sqlite_edit,
             commands::connections::cancel_sqlite_edit,
+            commands::tools::pick_sqlite_tool_file,
+            commands::tools::start_sqlite_tool,
+            commands::tools::list_sqlite_tools,
+            commands::tools::cancel_sqlite_tool,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

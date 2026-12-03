@@ -29,6 +29,10 @@ const commands = [
     "export_sqlite_selection",
     "commit_sqlite_edit",
     "cancel_sqlite_edit",
+    "pick_sqlite_tool_file",
+    "start_sqlite_tool",
+    "list_sqlite_tools",
+    "cancel_sqlite_tool",
 ];
 
 test("only approved IPC commands are registered", () => {
@@ -42,7 +46,7 @@ test("only approved IPC commands are registered", () => {
 
     const registered = [
         ...handler[1].matchAll(
-            /commands::(?:app_info|connections|export)::(\w+)/g,
+            /commands::(?:app_info|connections|export|tools)::(\w+)/g,
         ),
     ].map((match) => match[1]);
 

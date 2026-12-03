@@ -1,3 +1,4 @@
+import { decodeToolFile, decodeToolId, decodeTools } from "./tool-protocol";
 import { decodeResultInfo, decodeResultPage } from "./browse-protocol";
 import { decodeQueryId, decodeQueryJob } from "./query-protocol";
 import { decodeEditResult } from "./edit-protocol";
@@ -450,6 +451,10 @@ const RESPONSE_DECODERS: {
     close_sqlite_result: decodeVoid,
     commit_sqlite_edit: (value) => decodeQueryResponse(() => decodeEditResult(value)),
     cancel_sqlite_edit: decodeVoid,
+    pick_sqlite_tool_file: (value) => decodeQueryResponse(() => decodeToolFile(value)),
+    start_sqlite_tool: (value) => decodeQueryResponse(() => decodeToolId(value)),
+    list_sqlite_tools: (value) => decodeQueryResponse(() => decodeTools(value)),
+    cancel_sqlite_tool: decodeVoid,
     export_sqlite_selection: (value) => {
         if (typeof value !== "boolean") throw new IpcError("INVALID_RESPONSE", "Invalid selection export response");
         return value;

@@ -26,6 +26,10 @@
     "allow-export-sqlite-selection",
     "allow-commit-sqlite-edit",
     "allow-cancel-sqlite-edit",
+    "allow-pick-sqlite-tool-file",
+    "allow-start-sqlite-tool",
+    "allow-list-sqlite-tools",
+    "allow-cancel-sqlite-tool",
     "core:window:allow-destroy",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

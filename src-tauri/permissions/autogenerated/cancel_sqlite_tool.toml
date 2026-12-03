@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-sqlite-tool"
+description = "Enables the cancel_sqlite_tool command without any pre-configured scope."
+commands.allow = ["cancel_sqlite_tool"]
+
+[[permission]]
+identifier = "deny-cancel-sqlite-tool"
+description = "Denies the cancel_sqlite_tool command without any pre-configured scope."
+commands.deny = ["cancel_sqlite_tool"]
