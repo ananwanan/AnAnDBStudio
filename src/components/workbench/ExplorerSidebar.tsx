@@ -49,6 +49,53 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
             {column.hidden !== 0 && <span className="text-[10px]">hidden:{column.hidden}</span>}
           </div>
         ))}
+        {object.tableOptions && (
+          <div className="my-1 flex flex-wrap gap-1">
+            <span>{object.tableOptions.tableType}</span>
+            {object.tableOptions.strict && <span>STRICT</span>}
+            {object.tableOptions.withoutRowid && <span>WITHOUT ROWID</span>}
+          </div>
+        )}
+        {!!object.foreignKeys?.length && (
+          <details className="py-1">
+            <summary className="cursor-pointer">外键 ({object.foreignKeys.length} 列)</summary>
+            {object.foreignKeys.map(fk => (
+              <div key={`${fk.id}:${fk.sequence}`} className="break-all pl-2 py-0.5">
+                FK{fk.id}.{fk.sequence + 1}: {fk.fromColumn} → {fk.referencedTable}.{fk.toColumn ?? "(PK)"}
+                <div>ON UPDATE {fk.onUpdate} · ON DELETE {fk.onDelete}</div>
+              </div>
+            ))}
+          </details>
+        )}
+        {!!object.indexes?.length && (
+          <details className="py-1">
+            <summary className="cursor-pointer">索引 ({object.indexes.length})</summary>
+            {object.indexes.map(index => (
+              <details key={index.name} className="pl-2 py-0.5">
+                <summary className="cursor-pointer break-all">
+                  {index.name}{index.unique ? " · UNIQUE" : ""}{index.partial ? " · PARTIAL" : ""}
+                </summary>
+                {index.terms.filter(term => term.key).map(term => (
+                  <div key={term.sequence} className="break-all pl-2">
+                    {term.name ?? (term.cid === -2 ? "(expression)" : "(rowid)")}
+                    {term.descending ? " DESC" : " ASC"}{term.collation ? ` COLLATE ${term.collation}` : ""}
+                  </div>
+                ))}
+              </details>
+            ))}
+          </details>
+        )}
+        {object.rawDdl !== undefined && (
+          <details className="py-1">
+            <summary className="cursor-pointer">原始 DDL</summary>
+            {object.rawDdl === null ? <p>SQLite 内部对象，无独立 DDL。</p> : (
+              <>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 select-text">{object.rawDdl}</pre>
+                {object.ddlRequiresReview && <p className="py-1">表达式与依赖未完整解析；以原始 SQL 为准。</p>}
+              </>
+            )}
+          </details>
+        )}
       </div>
     </details>
     {menu && <div role="menu" className="ml-6 w-fit rounded border bg-popover p-1 shadow-sm">
@@ -160,6 +207,9 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable }: ExplorerSideba
                 {schema.message}
                 <Button size="xs" variant="ghost" onClick={() => void refreshSqliteSchema(selected.id)}>重试</Button>
               </div>
+            )}
+            {schema?.status === "ready" && schema.snapshot.schemaVersion !== undefined && (
+              <p className="mb-1 text-xs text-muted-foreground">Schema version: {schema.snapshot.schemaVersion}</p>
             )}
             {schema?.status === "ready" && GROUPS.map((group) => {
               const matching = objects.filter((object) => object.kind === group.kind && (
