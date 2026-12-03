@@ -67,6 +67,8 @@ export function RemoteConnectionForm({ pending, onPending, onClose }: {
           setPort(selected === "postgresql" ? "5432" : "3306");
         }}>
           <option value="postgresql">PostgreSQL</option>
+          <option value="mysql">MySQL</option>
+          <option value="mariadb">MariaDB</option>
         </select>
       </label>
       <label>数据库名<input className={control} value={database} onChange={event => setDatabase(event.target.value)} maxLength={255} required /></label>

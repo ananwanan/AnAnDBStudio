@@ -100,6 +100,7 @@ name = "anandbstudio"
 version = "0.1.0"
 dependencies = [
  "anandb-core",
+ "anandb-driver-mysql",
  "anandb-driver-pg",
  "anandb-driver-sqlite",
  "anandb-query",
