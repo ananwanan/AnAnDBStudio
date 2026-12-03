@@ -1,6 +1,6 @@
 # M5–M10 开发进度
 
-基线为 `origin/dev` 的 `15ffe8b9f791dca7941573c781d9b90ebcc04d43`。功能在本地 `feat/m5-m10-integration` 集成。进度状态描述当前实现范围，验证证据独立记录。产品正式版本和项目许可由维护者决定。
+M5–M10 以 `15ffe8b` 为开发基线，集成提交 `903fbf6` 已进入 `dev`，并经 PR #12 合入 `main`。进度状态描述当前实现范围，验证证据独立记录。产品正式版本和项目许可由维护者决定。 [合入记录](https://github.com/ananwanan/AnAnDBStudio/pull/12)
 
 | 子任务 | 状态 | 当前实现与边界 |
 | --- | --- | --- |
@@ -55,8 +55,7 @@
 | M9 | `2e1212f`、`0aa3ca2`、`8c58bf1`、`e4e6e28`、`9fa02b0`、`4ee337c`、`0c8837a`。 [工作台验收](acceptance/M9-workbench.md) · [SSH 与扩展验收](acceptance/M9-ssh-extensions.md) |
 | M10 | `613142e`、`68ddd51`、`e131b11`、`592e0a4`。 [验收](acceptance/M10.md) |
 
-当前集成提交可用 `git log -1 --oneline feat/m5-m10-integration` 查询。已执行的检查、原生平台限制及正式发布依赖见 [集中验收记录](PENDING_VALIDATION.md)。
-
+请按记录中的提交和环境核对检查结果、原生平台限制及正式发布依赖。 [集中验收记录](PENDING_VALIDATION.md)
 
 ## 驱动能力
 
@@ -71,4 +70,4 @@
 
 新增 Rust workspace 成员为 `anandb-core`、`anandb-query`、`anandb-driver-pg`、`anandb-driver-mysql`、`anandb-ssh` 和 `anandb-extensions`。既有 SQLite 驱动及 Tauri crate 扩展原生工具。前端新增结构设计、SQLite 工具、远程对象与结果、ER、比较、命令面板、活动、语言和更新入口。IPC 命令注册与权限清单由静态审计校验。 [依赖许可](release/third-party-licenses.md) · [IPC 审计](../scripts/m05-security.test.mjs)
 
-完整提交列表可从 `git log --oneline origin/dev..feat/m5-m10-integration` 获取。里程碑本地分支保留；正式发布分支和标签由维护者管理。
+M5–M10 的实现提交可用 `git log --oneline 15ffe8b..903fbf6` 查看。正式发布标签由维护者管理。

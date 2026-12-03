@@ -1,6 +1,6 @@
 # 构建与测试
 
-使用 Rust Stable、Node 24 和 pnpm，保留仓库里的两份锁文件。Linux Desktop 开发需要 WebKitGTK 4.1、GTK 3、libxdo、appindicator、librsvg 和常见编译工具。Windows 需要 MSVC 工具链和 WebView2，macOS 需要 Xcode Command Line Tools。 [Tauri 先决条件](https://v2.tauri.app/start/prerequisites/)
+使用 Rust Stable、Node.js 24 和 pnpm 10，保留仓库里的两份锁文件。Linux Desktop 开发需要 WebKitGTK 4.1、GTK 3、libxdo、appindicator、librsvg 和常见编译工具。Windows 需要 MSVC 工具链和 WebView2，macOS 需要 Xcode Command Line Tools。 [Tauri 先决条件](https://v2.tauri.app/start/prerequisites/)
 
 ```sh
 pnpm install --frozen-lockfile
@@ -29,7 +29,7 @@ for fixture in mysql:13306 mariadb:13307; do
   ANANDB_MYSQL_HOST=127.0.0.1 ANANDB_MYSQL_PORT="${fixture#*:}" ANANDB_MYSQL_DATABASE=anandb_test \
     ANANDB_MYSQL_USERNAME=anandb_test ANANDB_MYSQL_PASSWORD=anandb_fixture_password \
     ANANDB_MYSQL_EXPECT_DIALECT="${fixture%:*}" \
-    cargo test --locked -p anandb-driver-mysql --test server -- --ignored
+    cargo test --locked -p anandb-driver-mysql --test server --test trigger -- --ignored
 done
 docker compose -f tests/integration/compose.yaml down -v
 ```

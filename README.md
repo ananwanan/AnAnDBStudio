@@ -4,25 +4,26 @@
 >
 > 现代化、跨平台的专业数据库管理工具。
 
-[![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack)
+[![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack--技术栈)
 
 AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。工作台支持 SQLite 3、PostgreSQL、MySQL 和 MariaDB。
 
-M0–M4 已合入 `dev`。M5–M10 的实现与发布准备汇入本地集成分支，各引擎的能力边界和待验事项见开发记录。 [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [验收记录](docs/acceptance)
+M0–M10 的实现已包含在 `dev` 和 `main`。当前构建版本为 `0.1.0`，稳定发布目标为 `v1.0.0`。跨平台安装、签名更新和部分数据库场景仍待验收。 [构建版本](package.json) · [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [待验事项](docs/PENDING_VALIDATION.md)
 
-## Product goals / 产品目标
+## Features / 当前功能
 
-- **SQL IDE**：多标签 SQL 编辑、语法高亮、补全、执行历史、错误定位、执行计划及查询取消。
+- **SQL IDE**：多标签 SQL 编辑、方言高亮与补全、执行历史、错误定位及查询取消。可通过数据库方言的 `EXPLAIN` 查看执行计划。
 - **Database explorer**：连接管理；表、列、索引、视图、触发器等对象的浏览与检索。
 - **Professional data grid**：虚拟滚动、分批加载、筛选、排序、复制粘贴、BLOB/NULL 正确呈现及可控编辑。
 - **Safe data operations**：待提交修改预览、事务提交/回滚、只读连接、明确的危险操作确认。
 - **Visual schema tools**：表与索引设计器、DDL 预览、SQLite 安全迁移。
-- **Cross-platform desktop**：优先验证 Windows / Linux，macOS 纳入正式发布目标。
-- **Extensible drivers**：SQLite、PostgreSQL、MySQL 和 MariaDB 复用工作台，按引擎能力开放数据编辑和结构操作。
+- **导入、导出与维护**：SQLite 支持 CSV、TSV、JSON、SQL dump、在线备份与恢复。远程结果支持四种导出格式，可编辑表支持每批最多 64 行的 JSON Lines 事务导入。 [文件操作指南](docs/user-guide/database-workbench.md#导入导出与维护)
+- **远程连接与结构分析**：远程驱动支持 TLS、系统凭据和 SSH 隧道。关系图读取数据库外键，结构对比支持同引擎比较及有限的同步 SQL 预览。 [驱动能力矩阵](docs/DEVELOPMENT_PROGRESS.md#驱动能力) · [高级工作台](docs/user-guide/advanced-workbench.md)
+- **跨平台桌面**：提供 Windows、Linux 和 macOS 的打包配置。平台安装与签名工件仍待验收。 [维护者发布规程](docs/release/maintainer.md)
 
 ## Technical stack / 技术栈
 
-| Layer | Planned technology | Responsibility |
+| Layer | Technology | Responsibility |
 | --- | --- | --- |
 | Desktop shell | Tauri 2 | Desktop window, capabilities, IPC, packaging |
 | Backend | Rust (stable) | Database access, schema operations, query jobs |
@@ -31,16 +32,18 @@ M0–M4 已合入 `dev`。M5–M10 的实现与发布准备汇入本地集成分
 | SQL editor | Monaco Editor | SQL editing experience |
 | Data grid | AG Grid Community | Virtualized result display and editing |
 | Workspace | Dockview | Tabs, docking, split panels, layout persistence |
-| Frontend state | React `useSyncExternalStore` (M1.4); Zustand is a future option | Process-local connection and schema state |
-| SQLite driver | rusqlite | SQLite 3 implementation |
+| Frontend state | React `useSyncExternalStore` | Shared connection and schema state |
+| SQLite driver | rusqlite | SQLite connections, schema changes and file operations |
+| PostgreSQL driver | tokio-postgres | PostgreSQL catalog, typed queries and transaction handling |
+| MySQL / MariaDB driver | mysql_async | Engine-specific catalog, typed queries and mutation plans |
 | Async orchestration | Tokio + dedicated DB workers | Job control, cancellation and messages |
 | Transport | Tauri commands + channels | Typed request/response and incremental results |
 
-Dependencies will be selected and pinned when each feature is implemented. The free/community component feature sets and licenses must be verified before use.
+Dependency versions are recorded in the Cargo and pnpm lockfiles. [Third-party licenses](docs/release/third-party-licenses.md)
 
 ## Architecture / 架构
 
-**The database core must not depend on Tauri or React.** Tauri is an adapter; React is a presentation layer. Database-specific semantics belong in drivers, not in generic UI widgets.
+**The database core must not depend on Tauri or React.** Tauri adapts native commands and React presents the workbench. Drivers own database-specific behavior.
 
 ```text
 React + TypeScript
@@ -58,52 +61,32 @@ React + TypeScript
          └── Schema models and capabilities
                   │
             Driver interface
-         ├── SQLite 3 (first)
+         ├── SQLite 3
          ├── PostgreSQL (M7)
          └── MySQL / MariaDB (M8)
 ```
 
-### Target repository layout
-
-This is a **target structure**, not a claim that these paths already exist.
+### Repository layout / 仓库结构
 
 ```text
-AnAnDBStudio/
-├── Cargo.toml                  # Rust workspace
-├── package.json
-├── src/                        # React application
-│   ├── app/
-│   ├── components/
-│   ├── workbench/
-│   ├── editor/
-│   ├── grid/
-│   ├── explorer/
-│   ├── services/
-│   ├── stores/
-│   └── styles/
-├── src-tauri/                  # Tauri IPC/desktop adapter
-│   ├── src/
-│   │   ├── commands/
-│   │   └── state/
-│   └── capabilities/
-├── crates/
-│   ├── anandb-core/            # Common driver contracts
-│   ├── anandb-query/           # Query jobs/results
-│   ├── anandb-schema/          # Metadata and DDL models
-│   ├── anandb-driver-sqlite/   # First implementation
-│   ├── anandb-driver-pg/       # Planned M7
-│   └── anandb-driver-mysql/    # Planned M8
-├── tests/
-├── docs/
-│   ├── architecture/
-│   ├── roadmap/
-│   └── acceptance/
-└── .github/workflows/
+src/                       React workbench, services, stores and localization
+src-tauri/                  Native commands, permissions and desktop packaging
+crates/
+  anandb-core/              Driver contracts and typed values
+  anandb-query/             Query jobs, paging and exports
+  anandb-driver-sqlite/     SQLite driver and file tooling
+  anandb-driver-pg/         PostgreSQL driver
+  anandb-driver-mysql/      MySQL and MariaDB driver
+  anandb-ssh/               SSH tunneling and host key verification
+  anandb-extensions/        Built-in driver registration and permissions
+tests/integration/          Database fixtures
+docs/                       Guides, architecture, milestones and acceptance
+.github/workflows/          CI, desktop packages and release preparation
 ```
 
 ## Development roadmap / 开发路线
 
-Every milestone requires documented acceptance evidence. **A milestone is not complete merely because code has been merged.**
+下表列出各里程碑的交付范围和验收目标。已执行的检查及待验证事项分别记录。 [M5–M10 开发进度](docs/DEVELOPMENT_PROGRESS.md) · [集中验收](docs/PENDING_VALIDATION.md)
 
 | Milestone | Scope | Minimum acceptance |
 | --- | --- | --- |
@@ -119,26 +102,7 @@ Every milestone requires documented acceptance evidence. **A milestone is not co
 | **M9 — Advanced Tools** | SSH, ER diagrams, schema comparison, extension design | Security/performance review of advanced features |
 | **M10 — Release** | Windows/Linux/macOS packaging, signing, QA, release process | Release gates pass; **target v1.0.0** |
 
-### M2 breakdown / SQL IDE 拆分
-
-| Task | Deliverable | Current status |
-| --- | --- | --- |
-| **M2.1** | Monaco SQL editor, independent Dockview query tabs, per-tab connection binding and local draft recovery | Integrated into `dev` via PR #8; maintainer reports M2 end-to-end desktop validation passed (see [M2 acceptance](docs/acceptance/M2.md)) |
-| **M2.2** | Asynchronous per-connection SQL execution jobs and typed error/result protocol | Implemented; bounded worker result slots and validated IPC |
-| **M2.3** | Multi-statement execution, UTF-16 error locations, cancellation and timeout | Implemented; stop-on-error, rollback of open transactions |
-| **M2.4** | Result preview, session history, Ctrl/Cmd+Enter, platform acceptance | Implemented; maintainer-reported validation passed; [automated evidence and CI distinction](docs/acceptance/M2.md) |
-
-### M3 breakdown / Data Browser 拆分
-
-| Task | Deliverable | Acceptance focus |
-| --- | --- | --- |
-| **M3.1** | AG Grid Community read-only result tabs integrated with Dockview | SELECT results display in separate dockable tabs; correct column ordering and basic type rendering |
-| **M3.2** | Bounded backend page/cursor protocol and result lifetime | Fetch pages on demand without collecting an unbounded result set; explicit cleanup/cancellation |
-| **M3.3** | Virtual scrolling, incremental loading and cache limits | Large tables stay responsive with bounded memory |
-| **M3.4** | Table browsing, filtering and sorting | Stable, correct navigation with backend-aware filter/sort semantics |
-| **M3.5** | SQLite value fidelity, copy/export-selection and cross-platform acceptance | Preserve NULL, BLOB, 64-bit integers and duplicate column labels without lossy conversion |
-
-M3 提供表浏览、分页 SQL 结果、虚拟网格、排序和筛选，以及选区复制与 CSV/TSV 导出。SQL 执行默认显示至多 200 行预览。勾选「保留完整结果」可在原查询执行时生成分页结果。 [M3 开发路线](docs/roadmap/M3.md) · [架构与 IPC](docs/architecture/M3-data-browser.md) · [平台验收](docs/acceptance/M3.md)
+基础里程碑的实现和验证见 [M0 基础](docs/acceptance/M0.md)、[M1 连接与目录](docs/acceptance/M1.md)、[M2 SQL IDE](docs/acceptance/M2.md)、[M3 数据浏览](docs/acceptance/M3.md) 和 [M4 数据编辑](docs/acceptance/M4.md)。
 
 ### M4 SQLite 数据编辑
 
@@ -147,29 +111,6 @@ M3 提供表浏览、分页 SQL 结果、虚拟网格、排序和筛选，以及
 3. 检查修改集里的行身份、原值、新值和删除数量，再选择「保存修改」。整批成功后会重新读取表。失败会保留草稿，便于核对并修正。
 
 每张表单独提交，每批最多 256 行和 1 MiB。只读连接、任意 SQL 结果、没有唯一行身份的表，以及包含截断预览的行保留只读。已提交的写入由 SQLite 持久保存。「放弃修改」仅清除当前草稿。 [M4 开发路线](docs/roadmap/M4.md) · [架构与限制](docs/architecture/M4-data-editing.md) · [平台验收](docs/acceptance/M4.md)
-
-### M0 breakdown / 第一阶段拆分
-
-| Task | Deliverable | Acceptance |
-| --- | --- | --- |
-| **M0.1** | Scaffold Tauri 2 + React + TypeScript + Vite | `pnpm tauri dev` launches the shell |
-| **M0.2** | Rust workspace, lint/format, test baseline, CI | `cargo fmt` / `cargo clippy` / tests + frontend checks run |
-| **M0.3** | shadcn/ui, Tailwind, theme tokens, dark/light mode | Theme remains consistent across components |
-| **M0.4** | Dockview explorer/editor/result layout | Tabs/panels work; layout can be saved/restored |
-| **M0.5** | Typed Tauri IPC, shared errors, safe command boundary | Accepted and merged into `dev` (PR #4) |
-| **M0.6** | Startup, persistence, Windows/Linux acceptance | PR #5 merged; integrated `dev` CI passed, GUI/recovery maintainer-reported passed |
-
-### M1 breakdown / SQLite Core 拆分
-
-| Task | Delivered scope | Evidence / current status |
-| --- | --- | --- |
-| **M1.1** | Tauri-independent SQLite driver; existing files, read-only/read-write open | Integrated via PR #6; backend CI passed |
-| **M1.2** | Connection registry, typed open/list/close IPC | Integrated via PR #6; backend CI passed |
-| **M1.3** | Bounded main-schema discovery, typed schema IPC | Integrated via PR #6; backend CI passed |
-| **M1.4** | Native connection dialog, workspace state, interactive schema explorer | [PR #7](https://github.com/ananwanan/AnAnDBStudio/pull/7) merged into `dev`; maintainer-reported local tests and GUI verification pass |
-| **M1.5** | Connection lifecycle and error hardening | Integrated via PR #6; backend CI passed |
-
-**Current progress (2026-11-11):** M0/M1 and all M2 SQL IDE deliverables are integrated into `dev` via [PR #9](https://github.com/ananwanan/AnAnDBStudio/pull/9) (merge commit `b667963`). Maintainer-reported M2 desktop validation passed; Windows/Ubuntu PR CI was in progress at merge time and must be assessed independently. See [M1 acceptance](docs/acceptance/M1.md), [M2.1 acceptance](docs/acceptance/M2.1.md), and [M2 acceptance](docs/acceptance/M2.md). M3 Data Browser is implemented on its feature branch, with verification recorded separately.
 
 ## Engineering invariants / 工程底线
 
@@ -186,19 +127,15 @@ M3 提供表浏览、分页 SQL 结果、虚拟网格、排序和筛选，以及
 
 ## Development workflow / 分支约定
 
-Planned branch policy:
+- `dev` 集成功能、修复及文档更新。
+- `main` 接收需要提升的集成版本。正式发版按验收与签名流程执行。
+- `feat/*` 用于范围明确的功能开发。
 
-- `main`: accepted, releasable state.
-- `dev`: integration branch for ongoing work (to be created during setup).
-- `feat/m0-...`, `feat/m1-...`, etc.: focused milestone branches from `dev`.
-- Changes should be reviewed and validated before merging into `dev`; promotion to `main` follows milestone acceptance.
-- CI must cover at least Windows and Linux once M0.2 is implemented; macOS is added before release.
-
-Acceptance evidence belongs under `docs/acceptance/` when that directory is created. Keep the README milestone status aligned with actual test results.
+各平台的检查结果记录在 [验收目录](docs/acceptance)。 [维护者发布规程](docs/release/maintainer.md)
 
 ## Getting started / 快速开始
 
-在当前分支安装锁定依赖，启动桌面工作台。
+先安装 Rust Stable、Node.js 24、pnpm 10 及对应系统的 Tauri 依赖，再从仓库根目录启动桌面工作台。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -213,8 +150,7 @@ pnpm tauri dev
 - [打包、签名和发布](docs/release/maintainer.md)
 - [诊断及更新安全](docs/security/diagnostics-and-updates.md)
 
-Rust/toolchain and platform dependencies follow the official Tauri 2 setup instructions:
-https://v2.tauri.app/start/prerequisites/
+平台工具链与系统依赖见 [Tauri 2 安装前提](https://v2.tauri.app/start/prerequisites/)。
 
 ## Application identity / 应用标识
 
