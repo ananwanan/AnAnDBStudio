@@ -177,3 +177,10 @@ For milestone closeout, add or update `docs/acceptance/MX.md` with environment, 
 **M4 is implemented on `feat/m4-data-editing` and awaits acceptance.** Keep grid drafts in memory and submit structured changes through the connection worker. Use one transaction per table, compare complete original rows by SQLite identity, and leave manual SQL transactions under the editor's control. Retain drafts when a save fails or its outcome is uncertain. See [M4 architecture](docs/architecture/M4-data-editing.md) and [M4 acceptance](docs/acceptance/M4.md) for limits and evidence. The v0.1.0 MVP target awaits sign-off.
 
 **Historical M2 milestone acceptance:** M2 was integrated into `dev` via PRs #8 and #9. See [M2 acceptance](docs/acceptance/M2.md) for reported and automated evidence.
+
+## 11. Release engineering
+
+- The application identity is AnAnDB Studio, executable `anandb`, bundle identifier `cc.ananwanan.anandb`. Keep this identity stable across packaging targets. See the [upgrade and recovery guide](docs/user-guide/install.md) before changing profile paths.
+- Keep the package and Rust version in sync. Default packages ship with in-app updates disabled. Signed release artifacts require a protected environment and must verify against the build-time public key and announced version.
+- Keep lifecycle diagnostics local and use fixed event codes. Credentials, SQL, database contents and user paths belong outside diagnostics.
+- Packaging workflows prepare and upload testable artifacts. Follow the [maintainer release procedure](docs/release/maintainer.md) for the manual release gate and [third-party license notes](docs/release/third-party-licenses.md) for distribution.

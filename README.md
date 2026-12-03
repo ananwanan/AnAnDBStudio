@@ -4,12 +4,11 @@
 >
 > 现代化、跨平台的专业数据库管理工具。
 
-[![Status](https://img.shields.io/badge/status-M2%20merged%20into%20dev-yellow)](#development-roadmap--开发路线)
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack)
 
 AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。**首个目标是提供可靠、可用于实际工作的 SQLite 3 管理体验**，随后扩展 PostgreSQL、MySQL 与 MariaDB。
 
-> **项目状态（2026-11-13）**：M0–M3 已合入 `dev`。M4 SQLite 事务化数据编辑在 `feat/m4-data-editing` 待维护者验收。v0.1.0 仍为 MVP 目标。 [M2 验收](docs/acceptance/M2.md) · [M3 验收](docs/acceptance/M3.md) · [M4 验收](docs/acceptance/M4.md)
+M0–M4 已合入 `dev`。后续里程碑的实现、待验证事项及限制以开发记录为准。 [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [验收记录](docs/acceptance)
 
 ## Product goals / 产品目标
 
@@ -199,25 +198,31 @@ Acceptance evidence belongs under `docs/acceptance/` when that directory is crea
 
 ## Getting started / 快速开始
 
-**Desktop application:** Use `dev` for the integrated M2 SQL IDE and `feat/m3-data-browser` for M3. On the M3 branch, open an existing SQLite database and double-click a table in Explorer. In a bound SQL tab, Ctrl/Cmd+Enter executes the selection or script. Enable full results before execution to open a paged query result tab. Read-write SQL execution requires confirmation. Use the checked-in lockfiles:
+在当前分支安装锁定依赖，启动桌面工作台。
 
-```powershell
-pnpm install
+```sh
+pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
+
+- [安装、升级与恢复](docs/user-guide/install.md)
+- [数据库工作台](docs/user-guide/database-workbench.md)
+- [开发构建及集成测试](docs/developer-guide/build-and-test.md)
+- [打包、签名和发布](docs/release/maintainer.md)
+- [诊断及更新安全](docs/security/diagnostics-and-updates.md)
 
 Rust/toolchain and platform dependencies follow the official Tauri 2 setup instructions:
 https://v2.tauri.app/start/prerequisites/
 
-## Planned application identity
+## Application identity / 应用标识
 
 | Field | Value |
 | --- | --- |
 | Product | AnAnDB Studio |
 | Repository | `ananwanan/AnAnDBStudio` |
-| Executable (roadmap target; not yet implemented) | `anandb` / `anandb.exe` (current package/binary: `anandbstudio`) |
-| Application identifier (roadmap target; not yet implemented) | `cc.ananwanan.anandb` (current Tauri config: `com.ananwanan.anandbstudio`; decision pending) |
-| First MVP target | `v0.1.0` (M4) |
+| Executable | `anandb` / `anandb.exe` |
+| Application identifier | `cc.ananwanan.anandb` |
+| Stable release target | `v1.0.0` |
 
 ## Contributing and agent guidance
 
@@ -225,4 +230,4 @@ See [AGENTS.md](AGENTS.md) for architecture constraints, work sequencing, coding
 
 ## License
 
-**Not yet selected.** Do not assume this repository or its future releases are open source under a specific license until a `LICENSE` file is added.
+项目许可由维护者决策。第三方分发义务按锁定的依赖和工件内容核对。 [第三方组件与许可](docs/release/third-party-licenses.md)
