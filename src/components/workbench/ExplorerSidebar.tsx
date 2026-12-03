@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ChevronRight, Database, FolderTree, KeyRound, LoaderCircle,
   LockKeyhole, LockKeyholeOpen, Plus, RefreshCw, Table2, Trash2,
@@ -21,14 +21,16 @@ const GROUPS: ReadonlyArray<{ kind: SqliteSchemaObjectKind; title: string }> = [
 function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; onBrowse: () => void }) {
   const [menu, setMenu] = useState(false);
   const [showDefinition, setShowDefinition] = useState(false);
+  const details = useRef<HTMLDetailsElement>(null);
   const browsable = object.kind === "table" && !object.name.toLowerCase().startsWith("sqlite_");
+  const hasActions = browsable || Boolean(object.ddl);
   return (
     <div>
-    <details className="group/object pl-4">
+    <details ref={details} className="group/object pl-4">
       <summary className="flex cursor-pointer items-center gap-1 rounded px-1 py-1 text-sm hover:bg-muted"
         onDoubleClick={browsable ? onBrowse : undefined}
-        onContextMenu={browsable ? event => { event.preventDefault(); setMenu(true); } : undefined}
-        onKeyDown={browsable ? event => {
+        onContextMenu={hasActions ? event => { event.preventDefault(); setMenu(true); } : undefined}
+        onKeyDown={hasActions ? event => {
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
             event.preventDefault(); setMenu(true);
           }
@@ -68,11 +70,29 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
         )}
       </div>
     </details>
-    {menu && <div role="menu" className="ml-6 w-fit rounded border bg-popover p-1 shadow-sm">
-      <button role="menuitem" type="button" autoFocus className="rounded px-2 py-1 text-xs hover:bg-muted"
-        onBlur={() => setMenu(false)}
-        onKeyDown={event => { if (event.key === "Escape") setMenu(false); }}
-        onClick={() => { setMenu(false); onBrowse(); }}>查看数据</button>
+    {menu && <div role="group" aria-label="数据库对象操作" className="ml-6 flex w-fit gap-1 rounded border bg-popover p-1 shadow-sm"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          setMenu(false);
+          details.current?.querySelector("summary")?.focus();
+        }
+      }}>
+      {browsable && (
+        <button type="button" autoFocus className="rounded px-2 py-1 text-xs hover:bg-muted"
+          onClick={() => { setMenu(false); onBrowse(); }}>查看数据</button>
+      )}
+      {object.ddl && (
+        <button type="button" autoFocus={!browsable} className="rounded px-2 py-1 text-xs hover:bg-muted"
+          onClick={() => {
+            if (details.current) details.current.open = true;
+            setShowDefinition(true);
+            setMenu(false);
+            details.current?.querySelector("summary")?.focus();
+          }}>查看 DDL</button>
+      )}
     </div>}
     </div>
   );
