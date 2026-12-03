@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use anandb_driver_sqlite::browse::{BrowseError, BrowseErrorKind, Page, ResultInfo, TableRequest};
 use anandb_driver_sqlite::edit::{EditRequest, EditResult};
@@ -28,6 +28,7 @@ struct ManagedConnection {
     worker: Arc<anandb_driver_sqlite::worker::ConnectionWorker>,
     info: ConnectionInfo,
     path: PathBuf,
+    closing: bool,
 }
 
 struct RestoreReservation {
@@ -40,6 +41,7 @@ pub struct ConnectionManager {
     next_id: AtomicU64,
     shutting_down: AtomicBool,
     connections: Mutex<BTreeMap<u64, ManagedConnection>>,
+    closed: Condvar,
     restore_paths: Mutex<BTreeMap<PathBuf, RestoreReservation>>,
 }
 
@@ -115,6 +117,7 @@ impl ConnectionManager {
                 ),
                 info: info.clone(),
                 path,
+                closing: false,
             },
         );
         Ok(info)
@@ -122,7 +125,11 @@ impl ConnectionManager {
 
     pub fn list(&self) -> Result<Vec<ConnectionInfo>, AppError> {
         let entries = self.connections.lock().map_err(|_| internal_error())?;
-        Ok(entries.values().map(|entry| entry.info.clone()).collect())
+        Ok(entries
+            .values()
+            .filter(|entry| !entry.closing)
+            .map(|entry| entry.info.clone())
+            .collect())
     }
 
     pub(crate) fn worker(
@@ -134,6 +141,7 @@ impl ConnectionManager {
             .lock()
             .map_err(|_| internal_error())?
             .get(&number)
+            .filter(|entry| !entry.closing)
             .map(|entry| Arc::clone(&entry.worker))
             .ok_or_else(|| {
                 AppError::new(
@@ -167,6 +175,12 @@ impl ConnectionManager {
                 .unwrap_or(true)
         });
         let entries = self.connections.lock().map_err(|_| internal_error())?;
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(AppError::new(
+                AppErrorCode::ConnectionBusy,
+                "The application is shutting down",
+            ));
+        }
         let entry = entries.get(&number).ok_or_else(|| {
             AppError::new(
                 AppErrorCode::ConnectionNotFound,
@@ -179,9 +193,10 @@ impl ConnectionManager {
                 "Restore requires a separate backup file and a writable destination",
             ));
         }
-        if restoring
-            .keys()
-            .any(|target| paths_match(target, &entry.path))
+        if entry.closing
+            || restoring
+                .keys()
+                .any(|target| paths_match(target, &entry.path))
             || entries
                 .iter()
                 .any(|(key, other)| *key != number && paths_match(&other.path, &entry.path))
@@ -293,10 +308,16 @@ impl ConnectionManager {
     /// Drain the registry without holding its lock during worker shutdown.
     pub(crate) fn close_all(&self) -> bool {
         self.shutting_down.store(true, Ordering::Release);
-        let entries = if let Ok(mut entries) = self.connections.lock() {
+        let entries = {
+            let Ok(entries) = self.connections.lock() else {
+                return false;
+            };
+            let Ok(mut entries) = self.closed.wait_while(entries, |entries| {
+                entries.values().any(|entry| entry.closing)
+            }) else {
+                return false;
+            };
             std::mem::take(&mut *entries)
-        } else {
-            return false;
         };
         let mut succeeded = true;
         for entry in entries.into_values() {
@@ -305,26 +326,37 @@ impl ConnectionManager {
         succeeded
     }
 
-    /// Removes the connection from the registry before closing its handle.
-    /// An unknown or already-closed identifier is a distinct error.
+    /// Hide the connection immediately and keep its file reservation until
+    /// the worker finishes closing. Restore checks the closing entry too.
     pub fn close(&self, id: String) -> Result<(), AppError> {
         let number = parse_connection_id(&id)?;
 
-        let entry = {
+        let worker = {
             let mut entries = self.connections.lock().map_err(|_| internal_error())?;
-            entries.remove(&number).ok_or_else(|| {
-                AppError::new(
-                    AppErrorCode::ConnectionNotFound,
-                    "SQLite connection not found",
-                )
-            })?
+            let entry = entries
+                .get_mut(&number)
+                .filter(|entry| !entry.closing)
+                .ok_or_else(|| {
+                    AppError::new(
+                        AppErrorCode::ConnectionNotFound,
+                        "SQLite connection not found",
+                    )
+                })?;
+            entry.closing = true;
+            Arc::clone(&entry.worker)
         };
-        entry.worker.close().map_err(|_| {
+        let result = worker.close().map_err(|_| {
             AppError::new(
                 AppErrorCode::DatabaseCloseFailed,
                 "Failed to close SQLite database",
             )
-        })
+        });
+        self.connections
+            .lock()
+            .map_err(|_| internal_error())?
+            .remove(&number);
+        self.closed.notify_all();
+        result
     }
 }
 
@@ -425,6 +457,77 @@ mod tests {
         assert_eq!(registry.list().unwrap(), vec![second.clone()]);
         registry.close(second.id).unwrap();
         assert!(registry.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_waits_until_other_workers_to_the_same_file_have_closed() {
+        use anandb_driver_sqlite::{schema_change::SchemaChange, tools::TaskRegistry};
+        use std::{
+            sync::mpsc,
+            thread,
+            time::{Duration, Instant},
+        };
+
+        let fixture = Fixture::new();
+        let backup = Fixture::new();
+        let manager = ConnectionManager::default();
+        let draining = manager.open_existing(fixture.path(), false).unwrap();
+        let restore = manager.open_existing(fixture.path(), false).unwrap();
+        let worker = manager.worker(&draining.id).unwrap();
+        let version = worker.schema().unwrap().schema_version;
+        let (paused, reached) = mpsc::sync_channel(1);
+        let (resume, blocked) = mpsc::sync_channel(1);
+
+        thread::scope(|scope| {
+            let migration = scope.spawn(move || {
+                worker.commit_schema_change(
+                    "close-restore-test".into(),
+                    SchemaChange::RenameTable {
+                        table: "sample".into(),
+                        name: "renamed".into(),
+                    },
+                    version,
+                    None,
+                    move |_| {
+                        let _ = paused.try_send(());
+                        let _ = blocked.recv_timeout(Duration::from_secs(5));
+                    },
+                )
+            });
+            reached.recv_timeout(Duration::from_secs(5)).unwrap();
+            let closing = scope.spawn(|| manager.close(draining.id.clone()));
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while manager
+                .list()
+                .unwrap()
+                .iter()
+                .any(|entry| entry.id == draining.id)
+            {
+                assert!(
+                    Instant::now() < deadline,
+                    "Connection did not start closing"
+                );
+                thread::yield_now();
+            }
+            let registry = Arc::new(TaskRegistry::default());
+            let result = manager.start_sqlite_restore(
+                restore.id.clone(),
+                backup.path.clone(),
+                1_000,
+                Arc::clone(&registry),
+            );
+            resume.send(()).unwrap();
+            closing.join().unwrap().unwrap();
+            let _ = migration.join().unwrap();
+            assert_eq!(result.unwrap_err().code, AppErrorCode::ConnectionBusy);
+            assert!(
+                manager
+                    .start_sqlite_restore(restore.id.clone(), backup.path.clone(), 1_000, registry)
+                    .is_ok()
+            );
+        });
+        manager.close(restore.id).unwrap();
     }
 
     #[test]
