@@ -392,3 +392,67 @@ fn retained_query_export_keeps_positions_and_never_replays_the_sql() {
     assert_eq!(row[0]["value"], "ff");
     assert_eq!(row[1]["value"], "9223372036854775807");
 }
+
+#[test]
+fn imports_external_json_object_rows_and_rejects_duplicate_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("input.sqlite");
+    let data = dir.path().join("rows.json");
+    let db = fixture(
+        &path,
+        "CREATE TABLE a(id INTEGER PRIMARY KEY, label TEXT, active INTEGER)",
+    );
+    let worker = worker(&path);
+    let jobs = TaskRegistry::default();
+    let request = |format_type| ToolRequest::ImportRecords {
+        table: "a".into(),
+        columns: Vec::new(),
+        conflict: Conflict::Abort,
+        options: format(format_type),
+        path: data.clone(),
+        preview: false,
+    };
+    std::fs::write(
+        &data,
+        r#"[{"label":"猫","active":true,"id":9223372036854775807}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        done(run(&worker, &jobs, request(RecordFormat::Json))).rows,
+        1
+    );
+    assert_eq!(
+        db.query_row("SELECT id,label,active FROM a", [], |row| Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?
+        )))
+        .unwrap(),
+        (i64::MAX, "猫".to_owned(), 1)
+    );
+    std::fs::write(
+        &data,
+        "{\"id\":3,\"id\":4,\"label\":null,\"active\":false}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        run(&worker, &jobs, request(RecordFormat::JsonLines)).status,
+        Status::Failed
+    );
+    for number in ["-9223372036854775809", "18446744073709551616"] {
+        std::fs::write(
+            &data,
+            format!(r#"[{{"id":{number},"label":null,"active":false}}]"#),
+        )
+        .unwrap();
+        assert_eq!(
+            run(&worker, &jobs, request(RecordFormat::Json)).status,
+            Status::Failed
+        );
+    }
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM a", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}

@@ -1,8 +1,17 @@
-use std::io::{BufRead, Read, Write};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    io::{BufRead, Read, Write},
+};
 
 use csv_core::{ReadRecordResult, Reader, ReaderBuilder};
 use rusqlite::types::{ToSqlOutput, ValueRef};
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{self, MapAccess, SeqAccess, Visitor},
+};
+
+use serde_json::value::RawValue;
 
 use super::ToolError;
 
@@ -380,6 +389,87 @@ impl<'a, W: Write> RecordsWriter<'a, W> {
     }
 }
 
+enum JsonMode {
+    Positional,
+    Named(Vec<String>),
+}
+
+enum JsonRow {
+    Positional(Vec<Box<RawValue>>),
+    Named(BTreeMap<String, Box<RawValue>>),
+}
+
+impl<'de> Deserialize<'de> for JsonRow {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct RowVisitor;
+
+        impl<'de> Visitor<'de> for RowVisitor {
+            type Value = JsonRow;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON row as an array or an object with unique field names")
+            }
+
+            fn visit_seq<S: SeqAccess<'de>>(self, mut input: S) -> Result<JsonRow, S::Error> {
+                let mut items = Vec::new();
+                while let Some(item) = input.next_element()? {
+                    if items.len() == MAX_FIELDS {
+                        return Err(de::Error::custom("row has more than 2048 fields"));
+                    }
+                    items.push(item);
+                }
+                Ok(JsonRow::Positional(items))
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut input: M) -> Result<JsonRow, M::Error> {
+                let mut items = BTreeMap::new();
+                while let Some((key, value)) = input.next_entry()? {
+                    if items.len() == MAX_FIELDS {
+                        return Err(de::Error::custom("row has more than 2048 fields"));
+                    }
+                    if items.insert(key, value).is_some() {
+                        return Err(de::Error::custom("duplicate object field name"));
+                    }
+                }
+                Ok(JsonRow::Named(items))
+            }
+        }
+
+        deserializer.deserialize_any(RowVisitor)
+    }
+}
+
+fn json_cell(field: &RawValue) -> Result<Cell, ToolError> {
+    let raw = field.get();
+    let invalid = || ToolError::invalid("Invalid JSON field or out-of-range SQLite number");
+    match raw.as_bytes().first() {
+        Some(b'n') => Ok(Cell::Null),
+        Some(b't') => Ok(Cell::Integer { value: "1".into() }),
+        Some(b'f') => Ok(Cell::Integer { value: "0".into() }),
+        Some(b'"') => serde_json::from_str(raw)
+            .map(|value| Cell::Text { value })
+            .map_err(|_| invalid()),
+        Some(b'{') => serde_json::from_str(raw).map_err(|_| invalid()),
+        Some(b'-' | b'0'..=b'9') => {
+            if raw.contains(['.', 'e', 'E']) {
+                let value: f64 = raw.parse().map_err(|_| invalid())?;
+                if !value.is_finite() {
+                    return Err(invalid());
+                }
+                Ok(Cell::Real {
+                    value: value.to_string(),
+                })
+            } else {
+                let value: i64 = raw.parse().map_err(|_| invalid())?;
+                Ok(Cell::Integer {
+                    value: value.to_string(),
+                })
+            }
+        }
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) struct RecordsReader<'a, R> {
     input: R,
     options: &'a RecordOptions,
@@ -388,6 +478,8 @@ pub(super) struct RecordsReader<'a, R> {
     ends: Vec<usize>,
     array_started: bool,
     array_finished: bool,
+    json_mode: Option<JsonMode>,
+    pending_json_row: Option<Vec<Cell>>,
     offset: u64,
 }
 
@@ -407,6 +499,8 @@ impl<'a, R: BufRead> RecordsReader<'a, R> {
             ends: vec![0; MAX_FIELDS + 1],
             array_started: false,
             array_finished: false,
+            json_mode: None,
+            pending_json_row: None,
             offset: 0,
         })
     }
@@ -480,6 +574,9 @@ impl<'a, R: BufRead> RecordsReader<'a, R> {
     }
 
     fn read_json(&mut self) -> Result<Option<Vec<Cell>>, ToolError> {
+        if let Some(row) = self.pending_json_row.take() {
+            return Ok(Some(row));
+        }
         self.record.clear();
         if self.options.format == RecordFormat::JsonLines {
             let read = self
@@ -498,28 +595,54 @@ impl<'a, R: BufRead> RecordsReader<'a, R> {
         if self.record.len() > MAX_RECORD_BYTES {
             return Err(ToolError::invalid("JSON input record exceeds 4 MiB"));
         }
-        let array: Vec<serde_json::Value> = serde_json::from_slice(&self.record)
-            .map_err(|_| ToolError::invalid("Invalid JSON row (expected a positional array)"))?;
-        if array.len() > MAX_FIELDS {
-            return Err(ToolError::invalid("JSON row has more than 2048 fields"));
+        let row: JsonRow = serde_json::from_slice(&self.record).map_err(|_| {
+            ToolError::invalid("Invalid JSON row, duplicate object field, or field limit exceeded")
+        })?;
+        let invalid_mode = || {
+            ToolError::invalid(
+                "JSON records must consistently use arrays or objects with the same field names",
+            )
+        };
+        match row {
+            JsonRow::Positional(values) => {
+                if matches!(self.json_mode, Some(JsonMode::Named(_))) {
+                    return Err(invalid_mode());
+                }
+                self.json_mode = Some(JsonMode::Positional);
+                values
+                    .into_iter()
+                    .map(|field| json_cell(&field))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(Some)
+            }
+            JsonRow::Named(values) => {
+                let columns: Vec<_> = values.keys().cloned().collect();
+                if matches!(self.json_mode, Some(JsonMode::Positional))
+                    || matches!(&self.json_mode, Some(JsonMode::Named(previous)) if *previous != columns)
+                {
+                    return Err(invalid_mode());
+                }
+                let cells = values
+                    .into_values()
+                    .map(|field| json_cell(&field))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let use_names = self.json_mode.is_none() && self.options.header;
+                if use_names {
+                    self.pending_json_row = Some(cells);
+                    let header = columns
+                        .iter()
+                        .map(|value| Cell::Text {
+                            value: value.clone(),
+                        })
+                        .collect();
+                    self.json_mode = Some(JsonMode::Named(columns));
+                    Ok(Some(header))
+                } else {
+                    self.json_mode = Some(JsonMode::Named(columns));
+                    Ok(Some(cells))
+                }
+            }
         }
-        array
-            .into_iter()
-            .map(|field| match field {
-                serde_json::Value::Null => Ok(Cell::Null),
-                serde_json::Value::String(value) => Ok(Cell::Text { value }),
-                serde_json::Value::Number(number) if number.is_i64() => Ok(Cell::Integer {
-                    value: number.to_string(),
-                }),
-                serde_json::Value::Number(number) if number.is_f64() => Ok(Cell::Real {
-                    value: number.to_string(),
-                }),
-                field => serde_json::from_value(field).map_err(|_| {
-                    ToolError::invalid("Invalid JSON field or out-of-range SQLite integer")
-                }),
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map(Some)
     }
 
     fn byte(&mut self) -> Result<Option<u8>, ToolError> {
@@ -549,41 +672,25 @@ impl<'a, R: BufRead> RecordsReader<'a, R> {
         if self.array_finished {
             return Ok(false);
         }
-        if self.array_started {
-            match self.non_space()? {
-                Some(b',') => (),
-                Some(b']') => {
-                    self.array_finished = true;
-                    return if self.non_space()?.is_none() {
-                        Ok(false)
-                    } else {
-                        Err(malformed())
-                    };
-                }
-                _ => return Err(malformed()),
-            }
-            if self.non_space()? != Some(b'[') {
-                return Err(malformed());
-            }
-        } else {
+        let first = !self.array_started;
+        let opening = if first {
             if self.non_space()? != Some(b'[') {
                 return Err(malformed());
             }
             self.array_started = true;
+            self.non_space()?
+        } else {
             match self.non_space()? {
-                Some(b'[') => (),
-                Some(b']') => {
-                    self.array_finished = true;
-                    return if self.non_space()?.is_none() {
-                        Ok(false)
-                    } else {
-                        Err(malformed())
-                    };
-                }
+                Some(b',') => self.non_space()?,
+                Some(b']') => return self.finish_array(),
                 _ => return Err(malformed()),
             }
+        };
+        match opening {
+            Some(byte @ (b'[' | b'{')) => self.record.push(byte),
+            Some(b']') if first => return self.finish_array(),
+            _ => return Err(malformed()),
         }
-        self.record.push(b'[');
         let mut depth = 1;
         let mut string = false;
         let mut escaped = false;
@@ -611,5 +718,13 @@ impl<'a, R: BufRead> RecordsReader<'a, R> {
             }
         }
         Ok(true)
+    }
+
+    fn finish_array(&mut self) -> Result<bool, ToolError> {
+        self.array_finished = true;
+        if self.non_space()?.is_some() {
+            return Err(ToolError::invalid("Unexpected input after JSON array"));
+        }
+        Ok(false)
     }
 }
