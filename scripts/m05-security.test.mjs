@@ -33,6 +33,17 @@ const commands = [
     "start_sqlite_tool",
     "list_sqlite_tools",
     "cancel_sqlite_tool",
+    "open_remote_connection",
+    "test_remote_connection",
+    "list_remote_connections",
+    "close_remote_connection",
+    "get_remote_schema",
+    "get_remote_definition",
+    "start_remote_query",
+    "poll_remote_query",
+    "cancel_remote_query",
+    "get_remote_result_page",
+    "browse_remote_table",
 ];
 
 test("only approved IPC commands are registered", () => {
@@ -46,7 +57,7 @@ test("only approved IPC commands are registered", () => {
 
     const registered = [
         ...handler[1].matchAll(
-            /commands::(?:app_info|connections|export|tools)::(\w+)/g,
+            /commands::(?:app_info|connections|export|tools|remote)::(\w+)/g,
         ),
     ].map((match) => match[1]);
 

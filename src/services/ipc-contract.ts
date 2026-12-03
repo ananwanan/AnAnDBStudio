@@ -4,6 +4,8 @@ import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
 
+import type { RemoteCommands } from "./remote-protocol";
+
 export const IPC_PROTOCOL_VERSION = 1;
 
 export interface AppInfo {
@@ -152,7 +154,7 @@ interface CommitSchemaChangeArgs {
     progress: Channel<SchemaMigrationProgress>;
 }
 
-export interface IpcCommands {
+export interface IpcCommands extends RemoteCommands {
     plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
     commit_sqlite_schema_change: { args: CommitSchemaChangeArgs; result: SchemaChangePlan };
     pick_sqlite_tool_file: { args: { mode: "input" | "output"; kind: FileKind }; result: ToolFile | null };
