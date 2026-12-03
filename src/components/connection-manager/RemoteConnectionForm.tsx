@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { testRemoteConnection, type RemoteConnectionRequest, type RemoteDialect } from "@/services/remote-database";
 import { addRemoteConnection } from "@/stores/remote-workspace";
+import { SshTunnelFields } from "./SshTunnelFields";
+import { buildSshRequest, INITIAL_SSH_DRAFT } from "./ssh-draft";
 
 const control = "mt-1 w-full rounded border bg-background px-2 py-1";
 
@@ -17,6 +19,7 @@ export function RemoteConnectionForm({ pending, onPending, onClose }: {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [tls, setTls] = useState(true);
+  const [ssh, setSsh] = useState(INITIAL_SSH_DRAFT);
   const [credentialMode, setCredentialMode] = useState("once");
   const [timeout, setTimeoutValue] = useState("10");
   const [notice, setNotice] = useState("");
@@ -43,12 +46,14 @@ export function RemoteConnectionForm({ pending, onPending, onClose }: {
     setError("");
     onPending(true);
     try {
+      const tunnel = buildSshRequest(ssh);
       if (test) {
-        const connection = await testRemoteConnection(request);
+        const connection = await testRemoteConnection(request, tunnel);
         setNotice(`连接成功 · ${connection.info.version}`);
       } else {
-        await addRemoteConnection(request);
+        await addRemoteConnection(request, tunnel);
         setPassword("");
+        setSsh(INITIAL_SSH_DRAFT);
         onClose();
       }
     } catch (failure) {
@@ -87,6 +92,9 @@ export function RemoteConnectionForm({ pending, onPending, onClose }: {
         <input type="checkbox" checked={tls} onChange={event => setTls(event.target.checked)} />
         启用 TLS 并验证服务器证书
       </label>
+    </fieldset>
+    <fieldset disabled={pending} className="mt-3 text-sm">
+      <SshTunnelFields draft={ssh} setDraft={setSsh} />
     </fieldset>
     {notice && <p role="status" className="mt-3 text-sm">{notice}</p>}
     {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}

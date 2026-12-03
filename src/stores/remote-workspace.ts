@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { closeRemoteConnection, listRemoteConnections, openRemoteConnection } from "@/services/remote-database";
 import type { RemoteConnection, RemoteConnectionRequest } from "@/services/remote-protocol";
+import type { SshRequest } from "@/services/ssh-connections";
 
 const listeners = new Set<() => void>();
 let connections: readonly RemoteConnection[] = [];
@@ -27,8 +28,8 @@ export async function refreshRemoteConnections() {
   if (before === revision) publish(next);
 }
 
-export async function addRemoteConnection(request: RemoteConnectionRequest) {
-  const connection = await openRemoteConnection(request);
+export async function addRemoteConnection(request: RemoteConnectionRequest, ssh?: SshRequest) {
+  const connection = await openRemoteConnection(request, ssh);
   publish([...connections.filter(item => item.id !== connection.id), connection]);
 }
 

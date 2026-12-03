@@ -60,7 +60,7 @@ export function NewConnectionDialog({ onClose }: NewConnectionDialogProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="sqlite-connect-title"
-        className="w-full max-w-xl rounded-lg border bg-card p-5 text-card-foreground shadow-xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-lg border bg-card p-5 text-card-foreground shadow-xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 id="sqlite-connect-title" className="text-base font-semibold">{remote ? "连接远程数据库" : "连接 SQLite 数据库"}</h2>
