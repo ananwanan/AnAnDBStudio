@@ -276,7 +276,7 @@ mod tests {
             .map(|_| files.reserve_handshake().unwrap())
             .collect();
         assert!(files.reserve_handshake().is_err());
-        reservations.pop();
+        drop(reservations.pop());
         assert!(files.reserve_handshake().is_ok());
     }
 
