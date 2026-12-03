@@ -1,66 +1,58 @@
 # M5–M10 开发进度
 
-基线为 `origin/dev` 的 `15ffe8b9f791dca7941573c781d9b90ebcc04d43`。每个里程碑接续上一阶段集成提交。
+基线为 `origin/dev` 的 `15ffe8b9f791dca7941573c781d9b90ebcc04d43`。功能在本地 `feat/m5-m10-integration` 集成。进度状态描述当前实现范围，验证证据独立记录。产品正式版本和项目许可由维护者决定。
 
-| 子任务 | 状态 | 范围 |
+| 子任务 | 状态 | 当前实现与边界 |
 | --- | --- | --- |
-| [M5.1](roadmap/M5.md) | IN_PROGRESS | 在一个读事务内采集原始 DDL、结构版本、外键和索引信息 |
-| [M5.2](roadmap/M5.md) | IN_PROGRESS | 接入 Dockview 表草稿、重置、离开保护和 SQL 预览 |
-| [M5.3](roadmap/M5.md) | IN_PROGRESS | 支持索引、视图、触发器编辑及 Explorer 操作 |
-| [M5.4](roadmap/M5.md) | IN_PROGRESS | 在驱动生成变更集、影响分析及迁移计划 |
-| [M5.5](roadmap/M5.md) | PLANNED | 在写事务内检查版本，备份、复制行、重建依赖并验证完整性 |
-| [M5.6](roadmap/M5.md) | IN_PROGRESS | 刷新 Explorer 并校验旧数据会话和草稿的提交行为 |
-| [M6.1](roadmap/M6.md) | PLANNED | 为后台任务建立标识、状态、进度、取消、限额和清理 |
-| [M6.2](roadmap/M6.md) | PLANNED | 流式 CSV/TSV，验证字段映射、事务、编码、NULL 和公式转义 |
-| [M6.3](roadmap/M6.md) | PLANNED | 流式 JSON 数组及 JSON Lines，保真传输整数和 BLOB |
-| [M6.4](roadmap/M6.md) | PLANNED | 输出并恢复 SQL dump，使用 SQLite 语句边界并报告失败位置 |
-| [M6.5](roadmap/M6.md) | PLANNED | 使用 SQLite 在线备份 API，验证并协调恢复 |
-| [M6.6](roadmap/M6.md) | PLANNED | 在连接 worker 执行维护命令及容量统计 |
-| [M7.1](roadmap/M7.md) | PLANNED | 提取通用契约及 SQLite IPC 适配层 |
-| [M7.2](roadmap/M7.md) | PLANNED | 实现证书校验、系统凭据、连接生命周期和取消 |
-| [M7.3](roadmap/M7.md) | PLANNED | 发现多 schema 对象，保留限定名和 search_path |
-| [M7.4](roadmap/M7.md) | PLANNED | 建立无损类型传输和扩展类型只读表示 |
-| [M7.5](roadmap/M7.md) | PLANNED | 接入方言、补全、顺序执行、查询取消和有界结果 |
-| [M7.6](roadmap/M7.md) | PLANNED | 实现基于可靠身份的分页和并发安全编辑 |
-| [M7.7](roadmap/M7.md) | PLANNED | 接入对象设计与事务化迁移计划 |
-| [M8.1](roadmap/M8.md) | PLANNED | 区别 MySQL 和 MariaDB 版本能力，接入 TLS 和安全凭据 |
-| [M8.2](roadmap/M8.md) | PLANNED | 发现对象、引擎、字符集与排序规则 |
-| [M8.3](roadmap/M8.md) | PLANNED | 保真传输 uint64、Decimal、二进制及零日期 |
-| [M8.4](roadmap/M8.md) | PLANNED | 接入 SQL IDE、执行计划及具备事务能力的表编辑 |
-| [M8.5](roadmap/M8.md) | PLANNED | 支持设计和预览，并标示 DDL 隐式提交边界 |
-| [M8.6](roadmap/M8.md) | PLANNED | 以驱动能力控制统一工作台入口 |
-| [M9.1](roadmap/M9.md) | PLANNED | 接入校验主机密钥的 SSH 隧道及生命周期管理 |
-| [M9.2](roadmap/M9.md) | PLANNED | 以真实外键生成 ER 图，支持交互布局和导出 |
-| [M9.3](roadmap/M9.md) | PLANNED | 比较结构与依赖，提供有风险标记的同步预览 |
-| [M9.4](roadmap/M9.md) | PLANNED | 完善 IDE 格式化、文件、收藏、历史和结果比较 |
-| [M9.5](roadmap/M9.md) | PLANNED | 完善命令面板、工作区、任务中心、状态监控和中英文 |
-| [M9.6](roadmap/M9.md) | PLANNED | 建立内置驱动注册和受控扩展契约 |
-| [M10.1](roadmap/M10.md) | PLANNED | 统一应用标识、品牌和 About，验证旧数据目录迁移 |
-| [M10.2](roadmap/M10.md) | PLANNED | 准备 Windows MSI/NSIS、双架构及签名入口 |
-| [M10.3](roadmap/M10.md) | PLANNED | 准备 Linux AppImage/deb/rpm、双架构及系统依赖 |
-| [M10.4](roadmap/M10.md) | PLANNED | 准备 macOS 双架构、DMG、签名和公证入口 |
-| [M10.5](roadmap/M10.md) | PLANNED | 默认禁用更新，启用条件为可校验签名的更新配置 |
-| [M10.6](roadmap/M10.md) | PLANNED | 实现多平台检查、数据库服务集成和受控发布工作流 |
-| [M10.7](roadmap/M10.md) | PLANNED | 增加日志轮转、脱敏和关闭清理 |
-| [M10.8](roadmap/M10.md) | PLANNED | 编写使用与发布文档，保留项目许可待决状态 |
+| [M5.1](roadmap/M5.md) | IMPLEMENTED | SQLite 原始 DDL、结构版本、列及索引属性和实际外键。复杂依赖使用保守分析并保留原文。 |
+| M5.2 | IMPLEMENTED | 新建表、字段配置、主键与外键、生成列、重命名、删除、结构预览与内存草稿。已有表的高级约束通过完整定义编辑。 |
+| M5.3 | IMPLEMENTED | 索引可视化设计、视图及触发器 SQL 定义、Explorer 搜索和右键操作。 |
+| M5.4 | IMPLEMENTED | Rust 生成受版本约束的 DDL 计划、对象影响、风险提示和结构对照。 |
+| M5.5 | IMPLEMENTED | WAL 在线备份、重建映射、校验、序列、依赖恢复及取消回滚。拒绝无法证明数据安全的依赖和行身份。 |
+| M5.6 | VERIFICATION_PENDING | Dockview 与 Explorer 已接入，保护过期会话及草稿；原生整条用户路径待验收。 |
+| [M6.1](roadmap/M6.md) | IMPLEMENTED | 状态、进度、取消、超时、并发及进程内历史。 |
+| M6.2 | IMPLEMENTED | CSV/TSV 导入导出、列映射、选定编码、预览、冲突规则和公式防护；失败报告首个错误记录。 |
+| M6.3 | IMPLEMENTED | 流式 JSON Array、JSONL，整数、NULL、BLOB 和同名查询列保真。 |
+| M6.4 | IMPLEMENTED | 单表、多表及整库 SQL dump。词法边界交给 SQLite，导入使用统一事务，禁止会破坏边界的语句。 |
+| M6.5 | IMPLEMENTED | 原生在线备份、校验和确认后覆盖恢复，协调同文件连接。 |
+| M6.6 | IMPLEMENTED | VACUUM、ANALYZE、optimize、完整性和外键检查、页和空间统计。 |
+| [M7.1](roadmap/M7.md) | IMPLEMENTED | 通用 Rust 远程核心、工作线程、结果与能力协议，SQLite 通过现有适配层接入。 |
+| M7.2 | IMPLEMENTED | 多连接、测试和断线反馈、TLS、超时、取消、显式使用系统凭据存储。 |
+| M7.3 | IMPLEMENTED | PostgreSQL 对象分类、跨 Schema 浏览、限定名、目录属性及外键。 |
+| M7.4 | IMPLEMENTED | 有界类型化协议，NUMERIC、数组、时间、int64、BYTEA 和扩展类型只读表示。 |
+| M7.5 | IMPLEMENTED | Monaco 方言与目录补全、顺序脚本、取消、位置、耗时及受限分页。脚本结果以引擎文本呈现。 |
+| M7.6 | IMPLEMENTED | 排序、筛选、导出、安全条件下主键编辑、独立短事务及完整原值比较。 |
+| M7.7 | IMPLEMENTED | 结构变更预览、事务化应用及结构版本复查，使用普通表等已支持对象范围。 |
+| [M8.1](roadmap/M8.md) | IMPLEMENTED | MySQL/MariaDB 真实版本识别、TLS、凭据、超时和驱动取消。 |
+| M8.2 | IMPLEMENTED | Catalog、引擎、字符集、排序规则、约束和有序索引。读取受服务器账号权限约束。 |
+| M8.3 | IMPLEMENTED | uint64、DECIMAL、零日期、二进制与服务器类型文本保真。 |
+| M8.4 | IMPLEMENTED | SQL 工作台、分页筛选与有可靠主键的 InnoDB 批量编辑。 |
+| M8.5 | IMPLEMENTED | 驱动生成结构计划、版本检查及隐式提交提示。可视化未覆盖的复杂对象操作使用实际 SQL 方言。 |
+| M8.6 | IMPLEMENTED | 复用连接、Explorer、编辑器、表页和能力判断。远程结果支持四种导出格式，远程导入每批限 64 行 JSONL。 |
+| [M9.1](roadmap/M9.md) | IMPLEMENTED | 密码或私钥、known_hosts 校验、隔离转发和连接生命周期。真实数据库经 SSH 的组合验收待执行。 |
+| M9.2 | IMPLEMENTED | 四种引擎的真实关系图，手工关系区分显示，布局、搜索与 SVG/PNG 导出。 |
+| M9.3 | IMPLEMENTED | 同引擎比较及双向预览。SQLite 同步、PostgreSQL 普通视图及 MySQL/MariaDB 普通 InnoDB 新表使用各自的受限生成规则。 |
+| M9.4 | IMPLEMENTED | 格式化、SQL 文件、片段、历史与统计。默认持久化历史摘要，完整 SQL 仅留在当前会话或用户明确保存的文件。 |
+| M9.5 | IMPLEMENTED | 全局搜索、命令面板、快捷键和偏好、连接组织、活动中心。主导航和 SQLite 主要表面支持中英文。个别数据库专用标签仍待统一。 |
+| M9.6 | IMPLEMENTED | 内置驱动注册、许可、版本及能力授权，扩展仅在内置生命周期内工作。 |
+| [M10.1](roadmap/M10.md) | IMPLEMENTED | AnAnDB Studio 品牌、`anandb` 可执行文件、标识、图标、About 及已有配置路径处理。 |
+| M10.2 | VERIFICATION_PENDING | Windows MSI、NSIS、WebView2、x64 和 ARM64 构建配置及签名入口。目标安装器待验收。 |
+| M10.3 | VERIFICATION_PENDING | Linux AppImage、deb、rpm 及双架构配置和原生依赖说明。目标安装器待验收。 |
+| M10.4 | VERIFICATION_PENDING | macOS Intel、Apple Silicon、Universal 和 DMG 配置、原生菜单及签名公证入口。正式凭据及工件待验收。 |
+| M10.5 | VERIFICATION_PENDING | 默认关闭的签名稳定更新、版本检查、确认、进度和完整性校验。真实签名更新回归待验收。 |
+| M10.6 | IMPLEMENTED | 锁定依赖 CI、三种远程服务夹具、IPC 审计、跨平台包及受控发布工件和校验清单。 |
+| M10.7 | IMPLEMENTED | 有界脱敏诊断、本地崩溃记录、连接与任务清理、关闭和更新保护。 |
+| M10.8 | IMPLEMENTED | 产品、开发、安全、发行文档和第三方许可清单。项目许可仍由维护者决定。 |
 
-## M5 增量记录
+## 提交与证据
 
-| 子任务 | 已交付 | 待完成 |
-| --- | --- | --- |
-| M5.1 | `948ba36`、`52cd2e3`、`d3c80be`。同一读事务内取得 SQLite 结构版本、DDL、外键、索引项、表选项和列属性，并经既有 IPC 传输。 | 补齐视图、触发器及生成表达式中的依赖解析，补齐 CHECK 等约束的结构化模型。原 DDL 保留，标记为需保留原文。 |
-| M5.2 | `52cd2e3`、`d3c80be`。Dockview 新建表设计器，支持字段顺序、类型、主键、唯一性、非空、自增及表选项。提供草稿重置、关闭保护、SQL 预览与确认。 | 已有表结构编辑、重命名、删除、默认值、外键及约束设计、生成列。 |
-| M5.3 | `52cd2e3`、`fc5791c`。Explorer 可查看原始 DDL，沿用已有对象搜索。 | 索引、视图及触发器的创建、修改和删除。 |
-| M5.4 | `d3c80be`、`4862282`。驱动生成结构化建表计划，验证字段和主键并转义标识符。 | 通用变更集、其余 DDL 计划、风险和结构差异分析。 |
-| M5.5 | PLANNED | 重建、备份、数据搬迁、依赖恢复、校验、进度和取消。 |
-| M5.6 | `52cd2e3`、`d3c80be`。创建后刷新 Explorer 和连接的表会话。SQLite worker 在写锁内检查版本；既有表数据编辑提交仍由 M4 的结构版本保护。 | 修改已有对象后的会话及草稿生命周期、多对象同时设计及桌面验证。 |
+| 里程碑 | 集成提交与验证记录 |
+| --- | --- |
+| M5 | `8fd7aa8`、`56fe262`、`f0db572`、`f339191`、`e245f39`。 [验收](acceptance/M5.md) |
+| M6 | `7e63013`、`0caa449`、`7693131`、`2f4cee4`、`4b52ab9`。 [验收](acceptance/M6.md) |
+| M7 | `50e1456`、`92528ec`、`f1a4eca`、`5e7772c`、`490d5fa`、`08cfc65`。 [验收](acceptance/M7.md) |
+| M8 | `232c792`、`f215e48`、`c6b34fc`、`7eefb51`。共享传输 `5c10522`、`dc2b889`、`1b1fd43`。 [验收](acceptance/M8.md) |
+| M9 | `2e1212f`、`0aa3ca2`、`8c58bf1`、`e4e6e28`、`9fa02b0`、`4ee337c`、`0c8837a`。 [工作台验收](acceptance/M9-workbench.md) · [SSH 与扩展验收](acceptance/M9-ssh-extensions.md) |
+| M10 | `613142e`、`68ddd51`、`e131b11`。 [验收](acceptance/M10.md) |
 
-## 恢复检查点
-
-- 当前工作分支 `feat/m5-schema-designer`。`feat/m5-m10-integration` 保留本轮增量的快进合并点。
-- 最新功能提交 `fc5791c`。本检查点提交以 `git log -1 --oneline feat/m5-m10-integration` 查询。
-- 主要入口为 `crates/anandb-driver-sqlite/src/{schema,ddl,worker}.rs`、`src-tauri/src/commands/connections.rs`、`src/components/schema-designer/CreateTablePanel.tsx` 及 `src/services/ipc.ts`。
-- 从 M5.2 剩余工作恢复。先为已有表建立以快照版本绑定的草稿，保留原始 DDL。接通 SQLite 原生的表和字段重命名计划，建立依赖及版本回归用例，再进入表重建。现有文档记录了 M6–M10 的任务和上游依赖。
-- 没有新增第三方依赖或 crate。SQLite 驱动仍使用锁定的 rusqlite。
-
-检查结果及待验证项见 [PENDING_VALIDATION.md](PENDING_VALIDATION.md)。
+当前集成提交可用 `git log -1 --oneline feat/m5-m10-integration` 查询。已执行的检查、原生平台限制及正式发布依赖见 [集中验收记录](PENDING_VALIDATION.md)。
