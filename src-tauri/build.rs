@@ -2,6 +2,10 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "get_app_info",
+            "get_app_update_status",
+            "check_app_update",
+            "download_app_update",
+            "install_app_update",
             "check_ipc_protocol",
             "open_sqlite_connection",
             "list_sqlite_connections",

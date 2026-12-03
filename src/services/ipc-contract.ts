@@ -159,6 +159,21 @@ interface CommitSchemaChangeArgs {
     progress: Channel<SchemaMigrationProgress>;
 }
 
+export interface UpdateStatus {
+    enabled: boolean;
+    channel: "stable";
+}
+
+export interface AvailableUpdate {
+    version: string;
+    notes: string | null;
+}
+
+export interface UpdateProgress {
+    downloaded: number;
+    total: number | null;
+}
+
 export interface IpcCommands extends RemoteCommands {
     plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
     commit_sqlite_schema_change: { args: CommitSchemaChangeArgs; result: SchemaChangePlan };
@@ -170,6 +185,10 @@ export interface IpcCommands extends RemoteCommands {
     save_workbench_file: { args: { format: WorkbenchFileFormat; data: string }; result: boolean };
     open_sql_document: { args: undefined; result: string | null };
     choose_ssh_file: { args: { kind: SshFileKind }; result: SelectedSshFile | null };
+    get_app_update_status: { args: undefined; result: UpdateStatus };
+    check_app_update: { args: undefined; result: AvailableUpdate | null };
+    download_app_update: { args: { version: string; progress: Channel<UpdateProgress> }; result: void };
+    install_app_update: { args: { version: string }; result: void };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };

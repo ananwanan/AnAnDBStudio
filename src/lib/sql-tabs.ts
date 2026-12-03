@@ -42,7 +42,7 @@ export function latestClosedSqlDraft(api: DockApi): SqlDraft | undefined {
 
 /** Saved layouts can outlive localStorage entries. Discard orphaned panels. */
 export function reconcileSqlTabs(api: DockApi): void {
-  for (const panel of [...api.panels]) {
+  for (const panel of api.panels.slice()) {
     if (isSqlPanelId(panel.id) && !getSqlDraft(panel.id)) {
       api.removePanel(panel);
     }

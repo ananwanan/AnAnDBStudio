@@ -13,6 +13,8 @@ import { invoke } from "@tauri-apps/api/core";
 import {
     IPC_PROTOCOL_VERSION,
     type AppInfo,
+    type UpdateStatus,
+    type AvailableUpdate,
     type SqliteConnectionInfo,
     type SqliteSchemaSnapshot,
     type SqliteSchemaObject,
@@ -24,6 +26,7 @@ import {
 } from "./ipc-contract";
 
 export type BackendErrorCode =
+    | "UPDATE_FAILED"
     | "INVALID_ARGUMENT"
     | "PROTOCOL_MISMATCH"
     | "INTERNAL"
@@ -55,6 +58,7 @@ export type IpcErrorCode =
     | "INVALID_RESPONSE";
 
 const BACKEND_ERROR_CODES: ReadonlySet<string> = new Set([
+    "UPDATE_FAILED",
     "INVALID_ARGUMENT",
     "PROTOCOL_MISMATCH",
     "INTERNAL",
@@ -138,6 +142,22 @@ export function normalizeIpcError(error: unknown): IpcError {
 }
 
 // Decode an untrusted Rust response.
+function decodeUpdateStatus(response: unknown): UpdateStatus {
+    if (!isRecord(response) || typeof response.enabled !== "boolean" || response.channel !== "stable") {
+        throw new IpcError("INVALID_RESPONSE", "Invalid update status");
+    }
+    return { enabled: response.enabled, channel: response.channel };
+}
+
+function decodeAvailableUpdate(response: unknown): AvailableUpdate | null {
+    if (response === null) return null;
+    if (!isRecord(response) || typeof response.version !== "string" || response.version.length > 100 ||
+        !(response.notes === null || (typeof response.notes === "string" && response.notes.length <= 256 * 1024))) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid update response");
+    }
+    return { version: response.version, notes: response.notes };
+}
+
 function decodeAppInfo(response: unknown): AppInfo {
     if (
         !isRecord(response) ||
@@ -478,6 +498,10 @@ const RESPONSE_DECODERS: {
         return value;
     },
     get_app_info: decodeAppInfo,
+    get_app_update_status: decodeUpdateStatus,
+    check_app_update: decodeAvailableUpdate,
+    download_app_update: decodeVoid,
+    install_app_update: decodeVoid,
     check_ipc_protocol: decodeVoid,
     open_sqlite_connection: decodeSqliteConnectionInfo,
     list_sqlite_connections: decodeSqliteConnectionList,

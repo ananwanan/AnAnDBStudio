@@ -24,3 +24,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local packaging output
+/release-artifacts/
+/release-manifest/
+/signed-packages/
