@@ -31,6 +31,27 @@ beforeEach(() => {
 });
 
 describe("typed IPC", () => {
+    it("decodes table dependency reports and rejects false certainty", async () => {
+        const report = {
+            schemaVersion: 12,
+            table: { schema: "main", kind: "table", name: "parent" },
+            owned: [{ schema: "main", kind: "index", name: "ix" }],
+            referencingTables: [{ schema: "main", kind: "table", name: "child" }],
+            unresolvedSqlObjects: [{ schema: "main", kind: "view", name: "v" }],
+            dependenciesComplete: false,
+        };
+        const args = { id: "sqlite-1", table: "parent" };
+        invokeMock.mockResolvedValue(report);
+        await expect(invokeIpc("get_sqlite_table_dependencies", args)).resolves.toEqual(report);
+        expect(invokeMock).toHaveBeenCalledWith("get_sqlite_table_dependencies", args);
+        invokeMock.mockResolvedValue({ ...report, dependenciesComplete: true });
+        await expect(invokeIpc("get_sqlite_table_dependencies", args)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+        invokeMock.mockResolvedValue({ ...report, referencingTables: [{ schema: "temp", kind: "table", name: "child" }] });
+        await expect(invokeIpc("get_sqlite_table_dependencies", args)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+        invokeMock.mockResolvedValue({ ...report, owned: [...report.owned, ...report.owned] });
+        await expect(invokeIpc("get_sqlite_table_dependencies", args)).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    });
+
     it("preserves extended SQLite metadata including expression terms and raw DDL", async () => {
         const schema = {
             schema: "main", schemaVersion: 12,
