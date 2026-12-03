@@ -333,3 +333,47 @@ fn editing_full_definition_preserves_rows_and_requires_exact_data_mapping() {
             .is_err()
     );
 }
+
+#[test]
+fn rebuild_refuses_disabled_checks_and_rolls_back_a_new_check_failure() {
+    let (_fixture, mut db) = fixture();
+    db.execute_batch("PRAGMA ignore_check_constraints=ON")
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let backup = temp.path().join("before.sqlite");
+    let version = schema_version(&db).unwrap();
+    let change = || SchemaChange::ReplaceTableDefinition {
+        table: "original".into(),
+        ddl: "CREATE TABLE original(id INTEGER PRIMARY KEY, value TEXT CHECK(value <> 'original'))"
+            .into(),
+    };
+    let run = |db: &mut Connection| {
+        apply_change(
+            db,
+            change(),
+            version,
+            test_migration(Some(&backup), &AtomicBool::new(false)),
+        )
+    };
+    assert!(
+        run(&mut db)
+            .unwrap_err()
+            .contains("ignore_check_constraints")
+    );
+    assert!(!backup.exists());
+    db.execute_batch("PRAGMA ignore_check_constraints=OFF")
+        .unwrap();
+    assert!(
+        run(&mut db)
+            .unwrap_err()
+            .contains("CHECK constraint failed")
+    );
+    assert!(backup.is_file());
+    assert_eq!(schema_version(&db).unwrap(), version);
+    assert_eq!(
+        db.query_row("SELECT value FROM original", [], |row| row
+            .get::<_, String>(0))
+            .unwrap(),
+        "original"
+    );
+}

@@ -429,6 +429,14 @@ pub(crate) fn check_writer(connection: &Connection) -> ChangeResult<()> {
             "Turn off legacy_alter_table for this connection before changing schema".into(),
         );
     }
+    let checks_disabled: bool = connection
+        .pragma_query_value(None, "ignore_check_constraints", |row| row.get(0))
+        .map_err(error)?;
+    if checks_disabled {
+        return Err(
+            "Turn off ignore_check_constraints for this connection before changing schema".into(),
+        );
+    }
     Ok(())
 }
 
@@ -466,12 +474,20 @@ pub(crate) fn apply_change(
         let data_version: i64 = connection
             .pragma_query_value(Some("main"), "data_version", |row| row.get(0))
             .map_err(error)?;
+        let last_report = std::cell::Cell::new(None::<Instant>);
         rebuild::backup_database(
             connection,
             path,
             || migration.check(),
             |completed, total| {
-                (migration.progress)(SchemaMigrationProgress::Backup { completed, total });
+                if completed == total
+                    || last_report.get().is_none_or(|stamp| {
+                        stamp.elapsed() >= std::time::Duration::from_millis(100)
+                    })
+                {
+                    (migration.progress)(SchemaMigrationProgress::Backup { completed, total });
+                    last_report.set(Some(Instant::now()));
+                }
             },
         )?;
         Some(data_version)
@@ -507,6 +523,7 @@ pub(crate) fn apply_change(
             completed,
             total: plan.sql.len(),
         });
+        migration.check()?;
         let rows = execute_one(&transaction, step)?;
         if completed == 1
             && let Some((rebuild, expected)) = rebuild.as_ref().zip(row_count)
