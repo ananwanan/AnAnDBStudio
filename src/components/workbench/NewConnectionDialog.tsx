@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FolderOpen, LoaderCircle, X } from "lucide-react";
+import { RemoteConnectionForm } from "@/components/connection-manager/RemoteConnectionForm";
 import { Button } from "@/components/ui/button";
 import { chooseSqliteFile } from "@/services/sqlite-file-picker";
 import { addSqliteConnection } from "@/stores/sqlite-workspace";
@@ -9,6 +10,7 @@ interface NewConnectionDialogProps {
 }
 
 export function NewConnectionDialog({ onClose }: NewConnectionDialogProps) {
+  const [remote, setRemote] = useState(false);
   const [path, setPath] = useState("");
   const [readOnly, setReadOnly] = useState(true);
   const [pending, setPending] = useState(false);
@@ -16,8 +18,8 @@ export function NewConnectionDialog({ onClose }: NewConnectionDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!remote) inputRef.current?.focus();
+  }, [remote]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -61,11 +63,16 @@ export function NewConnectionDialog({ onClose }: NewConnectionDialogProps) {
         className="w-full max-w-xl rounded-lg border bg-card p-5 text-card-foreground shadow-xl"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="sqlite-connect-title" className="text-base font-semibold">连接 SQLite 数据库</h2>
+          <h2 id="sqlite-connect-title" className="text-base font-semibold">{remote ? "连接远程数据库" : "连接 SQLite 数据库"}</h2>
           <Button variant="ghost" size="icon" aria-label="关闭连接窗口" disabled={pending} onClick={onClose}>
             <X className="size-4" />
           </Button>
         </div>
+        <div className="mb-4 flex gap-2" aria-label="连接类型">
+          <Button type="button" variant={remote ? "ghost" : "outline"} size="sm" disabled={pending} aria-pressed={!remote} onClick={() => setRemote(false)}>SQLite</Button>
+          <Button type="button" variant={remote ? "outline" : "ghost"} size="sm" disabled={pending} aria-pressed={remote} onClick={() => setRemote(true)}>远程数据库</Button>
+        </div>
+        {remote ? <RemoteConnectionForm pending={pending} onPending={setPending} onClose={onClose} /> :
         <form onSubmit={(event) => void submit(event)}>
           <label htmlFor="sqlite-database-path" className="mb-2 block text-sm font-medium">现有数据库文件</label>
           <div className="flex gap-2">
@@ -99,7 +106,7 @@ export function NewConnectionDialog({ onClose }: NewConnectionDialogProps) {
               连接
             </Button>
           </div>
-        </form>
+        </form>}
       </section>
     </div>
   );

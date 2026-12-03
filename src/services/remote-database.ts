@@ -1,0 +1,18 @@
+import { invokeIpc } from "./ipc";
+import type { RemoteBrowseRequest, RemoteConnectionRequest, RemoteQueryRequest, RemoteSchemaObject } from "./remote-protocol";
+
+export type * from "./remote-protocol";
+
+export const openRemoteConnection = (request: RemoteConnectionRequest) => invokeIpc("open_remote_connection", { request });
+export const testRemoteConnection = (request: RemoteConnectionRequest) => invokeIpc("test_remote_connection", { request });
+export const listRemoteConnections = () => invokeIpc("list_remote_connections");
+export const closeRemoteConnection = (id: string) => invokeIpc("close_remote_connection", { id });
+export const getRemoteSchema = (id: string) => invokeIpc("get_remote_schema", { id });
+export const getRemoteDefinition = (id: string, object: RemoteSchemaObject) =>
+  invokeIpc("get_remote_definition", { id, namespace: object.namespace, kind: object.kind, name: object.name });
+export const startRemoteQuery = (id: string, request: RemoteQueryRequest) => invokeIpc("start_remote_query", { id, request });
+export const pollRemoteQuery = (id: string, job: string) => invokeIpc("poll_remote_query", { id, job });
+export const cancelRemoteQuery = (id: string, job: string) => invokeIpc("cancel_remote_query", { id, job });
+export const getRemoteResultPage = (id: string, job: string, set: number, offset: number, limit: number) =>
+  invokeIpc("get_remote_result_page", { id, job, set, offset, limit });
+export const browseRemoteTable = (id: string, request: RemoteBrowseRequest) => invokeIpc("browse_remote_table", { id, request });

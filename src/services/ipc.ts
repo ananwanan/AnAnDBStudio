@@ -1,3 +1,7 @@
+import {
+    decodeRemoteConnection, decodeRemoteDefinition, decodeRemoteJob, decodeRemotePage,
+    decodeRemoteSchema, decodeRemoteTablePage,
+} from "./remote-protocol";
 import { decodeResultInfo, decodeResultPage } from "./browse-protocol";
 import { decodeQueryId, decodeQueryJob } from "./query-protocol";
 import { decodeEditResult } from "./edit-protocol";
@@ -435,6 +439,20 @@ const RESPONSE_DECODERS: {
     get_sqlite_schema: decodeSchemaSnapshot,
     plan_sqlite_create_table: decodeCreateTablePlan,
     create_sqlite_table: decodeCreateTablePlan,
+    open_remote_connection: value => decodeQueryResponse(() => decodeRemoteConnection(value)),
+    test_remote_connection: value => decodeQueryResponse(() => decodeRemoteConnection(value)),
+    list_remote_connections: value => decodeQueryResponse(() => {
+        if (!Array.isArray(value) || value.length > 8) throw new Error("Invalid remote connection list");
+        return value.map(decodeRemoteConnection);
+    }),
+    close_remote_connection: decodeVoid,
+    get_remote_schema: value => decodeQueryResponse(() => decodeRemoteSchema(value)),
+    get_remote_definition: value => decodeQueryResponse(() => decodeRemoteDefinition(value)),
+    start_remote_query: value => decodeQueryResponse(() => decodeQueryId(value)),
+    poll_remote_query: value => decodeQueryResponse(() => decodeRemoteJob(value)),
+    cancel_remote_query: decodeVoid,
+    get_remote_result_page: value => decodeQueryResponse(() => decodeRemotePage(value)),
+    browse_remote_table: value => decodeQueryResponse(() => decodeRemoteTablePage(value)),
 };
 
 export async function invokeIpc<C extends IpcCommandName>(
