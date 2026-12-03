@@ -6,6 +6,7 @@ use anandb_driver_pg::{
     ddl::{DdlPlan, DdlRequest, MAX_DDL_REQUEST_BYTES},
     edit::{EditRequest, EditSummary, MAX_EDIT_BYTES},
 };
+use anandb_extensions::Capability;
 use serde::de::DeserializeOwned;
 use tauri::State;
 
@@ -38,12 +39,12 @@ fn input<T: DeserializeOwned>(payload: &str, maximum: usize) -> Result<T, AppErr
 async fn with_worker<T: Send + 'static>(
     state: State<'_, Arc<RemoteManager>>,
     id: String,
+    capability: Capability,
     action: impl FnOnce(&mut PostgresConnection) -> Result<T, DatabaseError> + Send + 'static,
 ) -> Result<T, AppError> {
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        state
-            .worker(&id)?
+        super::remote::authorized_worker(&state, &id, capability)?
             .call(move |driver| action(postgres(driver)?))
             .map_err(driver_error)
     })
@@ -58,7 +59,10 @@ pub async fn plan_postgres_ddl(
     payload: String,
 ) -> Result<DdlPlan, AppError> {
     let request: DdlRequest = input(&payload, MAX_DDL_REQUEST_BYTES)?;
-    with_worker(state, id, move |driver| driver.plan_ddl(&request)).await
+    with_worker(state, id, Capability::DesignSchema, move |driver| {
+        driver.plan_ddl(&request)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -71,7 +75,7 @@ pub async fn apply_postgres_ddl(
 ) -> Result<DdlPlan, AppError> {
     let request: DdlRequest = input(&payload, MAX_DDL_REQUEST_BYTES)?;
     let plan: DdlPlan = input(&reviewed, MAX_DDL_REQUEST_BYTES)?;
-    with_worker(state, id, move |driver| {
+    with_worker(state, id, Capability::DesignSchema, move |driver| {
         driver.apply_ddl(&request, &plan, confirmed)
     })
     .await
@@ -84,5 +88,8 @@ pub async fn edit_postgres_table(
     payload: String,
 ) -> Result<EditSummary, AppError> {
     let request: EditRequest = input(&payload, MAX_EDIT_BYTES)?;
-    with_worker(state, id, move |driver| driver.apply_edits(request)).await
+    with_worker(state, id, Capability::EditRows, move |driver| {
+        driver.apply_edits(request)
+    })
+    .await
 }
