@@ -8,9 +8,9 @@ Status: PLANNED / IN_PROGRESS / IMPLEMENTED / VERIFICATION_PENDING / VERIFIED / 
 
 | Task | Deliverable | Implementation status | Dependency |
 |---|---|---|---|
-| M5.1 | Schema metadata and original DDL | IN_PROGRESS | M4 baseline |
+| M5.1 | Schema metadata and original DDL | IN_PROGRESS (identity and conservative dependency analysis implemented) | M4 baseline |
 | M5.2 | Visual table editor | PLANNED | M5.1 |
-| M5.3 | Index/view/trigger management | IN_PROGRESS (read-only DDL display) | M5.2 |
+| M5.3 | Index/view/trigger management | IN_PROGRESS (read-only DDL and dependency display) | M5.2 |
 | M5.4 | DDL plans | PLANNED | M5.3 |
 | M5.5 | Safe rebuild migration | PLANNED | M5.4 |
 | M5.6 | Workbench integration | PLANNED | M5.5 |
@@ -56,11 +56,11 @@ Milestone branches inherit the previous integrated head. No changes to main or d
 
 - Active feature branch: `feat/m5-schema-designer`.
 - Integration branch: `feat/m5-m10-integration`.
-- Last known implementation commit: `2d8f32f943ad5a2f722e2db5690aed7d46c33e02`.
-- M5.1: bounded original DDL, schema cookie, table options, foreign keys and index terms implemented; lossless parsing/dependency graph still pending. No migration is authorized by this slice.
-- M5.3: read-only Explorer DDL/metadata display implemented; mutation operations pending.
+- Last known implementation commit: `9c887bfab7ab261427d6d62aa3163336aad3562b`; regression updates follow.
+- M5.1: bounded metadata, object identity, conservative dependency report and full structural comparison within a caller-owned transaction implemented. Full SQL expression/dependency parsing is pending. No migration is authorized by this slice.
+- M5.3: read-only Explorer DDL/metadata and on-demand dependency display implemented; mutation operations pending.
 - Verification: SQL smoke check executed; Rust/TypeScript/desktop checks pending. See [pending validation](PENDING_VALIDATION.md).
-- Next executable task: verify this slice locally with `cargo check -p anandb-driver-sqlite`, `cargo test -p anandb-driver-sqlite` and `pnpm typecheck`; complete M5.1 dependency/identity safety, then M5.2.
+- Next executable task: verify this slice locally with `cargo check -p anandb-driver-sqlite`, `cargo test -p anandb-driver-sqlite` and `pnpm typecheck`; complete M5.1 expression/dependency coverage or explicit refusal, then M5.2 table design drafts and driver-generated create-table preview.
 - M6–M10 remain PLANNED. No release, PR merge, or dev/main update.
 
 ## Implementation commits
@@ -77,3 +77,17 @@ Milestone branches inherit the previous integrated head. No changes to main or d
 | `ec14e097c4a08fda4da654aa8a66bf291be1f618` | M5 roadmap |
 | `13e036608e95ac0b34124c9df9690c212ea8a097` | Pending verification |
 
+## Dependency slice commits
+
+| SHA | Scope |
+|---|---|
+| `24f8b71a8a459b8438c9f480806e47256feaf6a4` | Structural comparison and conservative dependency analysis |
+| `a9d40a839ce114aa8e1796e28ff36927e984661a` | Report schema cookie |
+| `765091c4c5ea72fc7c2a27348bd7a3830a51ad7b` | Worker-backed IPC command |
+| `2da34a00e7c045f393c171f1f335b24ffb8f33a2` | Command registration |
+| `a44677f189ef8511f3549958f5dc0408492b8988` | Typed IPC contract |
+| `0ba30bb5e79c5fb151b8868000ff1c63b56b4ec6` | Bounded response validation |
+| `54da1dc8037460edc69e34f8f8a7a972856cae8c` | Frontend service |
+| `9c887bfab7ab261427d6d62aa3163336aad3562b` | Explorer report |
+| `f43dc1eb679256301350f6fa26ee197ae66978fb` | Schema-cookie regression refinement |
+| `7d03053c7d9dd703dca9c95a7412287c0864c73b` | IPC regression |
