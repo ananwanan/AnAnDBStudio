@@ -31,6 +31,38 @@ beforeEach(() => {
 });
 
 describe("typed IPC", () => {
+    it("preserves extended SQLite metadata including expression terms and raw DDL", async () => {
+        const schema = {
+            schema: "main", schemaVersion: 12,
+            objects: [{
+                kind: "table", name: "child", tableName: "child", columns: [],
+                rawDdl: "CREATE TABLE child(a TEXT, b INTEGER REFERENCES parent(id))",
+                ddlRequiresReview: true,
+                tableOptions: { tableType: "table", withoutRowid: false, strict: false },
+                foreignKeys: [{
+                    id: 0, sequence: 0, referencedTable: "parent", fromColumn: "b",
+                    toColumn: "id", onUpdate: "NO ACTION", onDelete: "CASCADE", matchName: "NONE",
+                }],
+                indexes: [{
+                    name: "idx", unique: false, origin: "c", partial: true,
+                    terms: [{ sequence: 0, cid: -2, name: null, descending: true, collation: "BINARY", key: true }],
+                }],
+            }],
+        };
+        invokeMock.mockResolvedValue(schema);
+        await expect(invokeIpc("get_sqlite_schema", { id: "1" })).resolves.toEqual(schema);
+        invokeMock.mockResolvedValue({ ...schema, schemaVersion: 2147483648 });
+        await expect(invokeIpc("get_sqlite_schema", { id: "1" })).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+        invokeMock.mockResolvedValue({ ...schema, objects: [{ ...schema.objects[0], ddlRequiresReview: false }] });
+        await expect(invokeIpc("get_sqlite_schema", { id: "1" })).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    });
+
+    it("accepts older SQLite schema response without inventing metadata", async () => {
+        const schema = { schema: "main", objects: [{ kind: "table", name: "t", tableName: "t", columns: [] }] };
+        invokeMock.mockResolvedValue(schema);
+        await expect(invokeIpc("get_sqlite_schema", { id: "1" })).resolves.toEqual(schema);
+    });
+
     it("decodes app info", async () => {
         invokeMock.mockResolvedValue(validAppInfo);
 
