@@ -10,13 +10,14 @@ fn fixture() -> (NamedTempFile, Connection) {
     (file, db)
 }
 
-static OPEN: AtomicBool = AtomicBool::new(false);
-
-fn test_migration<'a>(backup: Option<&'a Path>, cancelled: &'a AtomicBool) -> SchemaMigration<'a> {
+fn test_migration<'a>(
+    backup: Option<&'a Path>,
+    cancelled: &Arc<AtomicBool>,
+) -> SchemaMigration<'a> {
     SchemaMigration {
         backup,
-        closed: &OPEN,
-        cancelled,
+        closed: Arc::new(AtomicBool::new(false)),
+        cancelled: Arc::clone(cancelled),
         deadline: Instant::now() + std::time::Duration::from_secs(5),
         progress: &|_| {},
     }
@@ -28,7 +29,7 @@ fn apply(db: &mut Connection, change: SchemaChange) -> ChangeResult<SchemaChange
         db,
         change,
         version,
-        test_migration(None, &AtomicBool::new(false)),
+        test_migration(None, &Arc::new(AtomicBool::new(false))),
     )
 }
 
@@ -59,7 +60,7 @@ fn rename_keeps_views_and_data_and_rejects_stale_version() {
             name: "projected".into(),
         },
         plan.schema_version,
-        test_migration(None, &AtomicBool::new(false)),
+        test_migration(None, &Arc::new(AtomicBool::new(false))),
     );
     assert!(result.unwrap_err().contains("changed after preview"));
 }
@@ -145,7 +146,7 @@ fn rebuild_preserves_wal_snapshot_generated_values_constraints_sequence_and_obje
             columns: vec!["derived".into(), "value".into(), "id".into()],
         },
         version,
-        test_migration(Some(&backup), &AtomicBool::new(false)),
+        test_migration(Some(&backup), &Arc::new(AtomicBool::new(false))),
     )
     .unwrap();
     assert!(plan.requires_backup);
@@ -217,7 +218,7 @@ fn type_change_rolls_back_storage_class_coercion() {
         &mut db,
         change,
         version,
-        test_migration(Some(&backup), &AtomicBool::new(false)),
+        test_migration(Some(&backup), &Arc::new(AtomicBool::new(false))),
     );
     assert!(result.unwrap_err().contains("storage classes"));
     assert!(backup.is_file());
@@ -237,7 +238,7 @@ fn verifies_source_was_unchanged_after_backup_and_honors_precommit_cancel() {
     let directory = tempfile::tempdir().unwrap();
     let backup = directory.path().join("racing-change.db");
     let version = schema_version(&db).unwrap();
-    let cancelled = AtomicBool::new(false);
+    let cancelled = Arc::new(AtomicBool::new(false));
     let change = || SchemaChange::ReorderColumns {
         table: "original".into(),
         columns: vec!["value".into(), "id".into()],
@@ -300,7 +301,7 @@ fn editing_full_definition_preserves_rows_and_requires_exact_data_mapping() {
         &mut db,
         change("CREATE TABLE original (value TEXT NOT NULL DEFAULT 'new', id INTEGER PRIMARY KEY, CHECK(length(value)>0))"),
         version,
-        test_migration(Some(&backup), &AtomicBool::new(false)),
+        test_migration(Some(&backup), &Arc::new(AtomicBool::new(false))),
     ).unwrap();
     assert!(
         plan.definition_before
@@ -352,7 +353,7 @@ fn rebuild_refuses_disabled_checks_and_rolls_back_a_new_check_failure() {
             db,
             change(),
             version,
-            test_migration(Some(&backup), &AtomicBool::new(false)),
+            test_migration(Some(&backup), &Arc::new(AtomicBool::new(false))),
         )
     };
     assert!(

@@ -294,31 +294,18 @@ impl ConnectionWorker {
             let cancel_flag = Arc::clone(&cancelled);
             let deadline = std::time::Instant::now() + Duration::from_secs(300);
             let task = move |db: &mut rusqlite::Connection| {
-                let interrupted = {
-                    let closed = Arc::clone(&closed);
-                    let cancel_flag = Arc::clone(&cancel_flag);
-                    move || {
-                        closed.load(Ordering::Acquire)
-                            || cancel_flag.load(Ordering::Acquire)
-                            || std::time::Instant::now() >= deadline
-                    }
+                let migration = SchemaMigration {
+                    backup: backup.as_deref(),
+                    closed,
+                    cancelled: cancel_flag,
+                    deadline,
+                    progress: &progress,
                 };
                 let result = db
-                    .progress_handler(1000, Some(interrupted))
+                    .progress_handler(1000, Some(migration.interrupt()))
                     .map_err(|error| error.to_string())
                     .and_then(|()| {
-                        schema_change::apply_change(
-                            db,
-                            change,
-                            expected_version,
-                            SchemaMigration {
-                                backup: backup.as_deref(),
-                                closed: &closed,
-                                cancelled: &cancel_flag,
-                                deadline,
-                                progress: &progress,
-                            },
-                        )
+                        schema_change::apply_change(db, change, expected_version, migration)
                     });
                 let _ = db.progress_handler(0, None::<fn() -> bool>);
                 if let Ok(mut state) = shared.lock() {

@@ -1,7 +1,10 @@
 //! Preview and apply bounded, versioned SQLite schema changes.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Instant;
 
 use fallible_iterator::FallibleIterator;
@@ -90,13 +93,24 @@ pub enum SchemaMigrationProgress {
 
 pub(crate) struct SchemaMigration<'a> {
     pub backup: Option<&'a Path>,
-    pub closed: &'a AtomicBool,
-    pub cancelled: &'a AtomicBool,
+    pub closed: Arc<AtomicBool>,
+    pub cancelled: Arc<AtomicBool>,
     pub deadline: Instant,
     pub progress: &'a dyn Fn(SchemaMigrationProgress),
 }
 
 impl SchemaMigration<'_> {
+    pub(crate) fn interrupt(&self) -> impl Fn() -> bool + Send + 'static {
+        let closed = Arc::clone(&self.closed);
+        let cancelled = Arc::clone(&self.cancelled);
+        let deadline = self.deadline;
+        move || {
+            closed.load(Ordering::Acquire)
+                || cancelled.load(Ordering::Acquire)
+                || Instant::now() >= deadline
+        }
+    }
+
     fn check(&self) -> ChangeResult<()> {
         if self.closed.load(Ordering::Acquire) || self.cancelled.load(Ordering::Acquire) {
             return Err("Schema change cancelled before commit".into());
@@ -475,21 +489,16 @@ pub(crate) fn apply_change(
             .pragma_query_value(Some("main"), "data_version", |row| row.get(0))
             .map_err(error)?;
         let last_report = std::cell::Cell::new(None::<Instant>);
-        rebuild::backup_database(
-            connection,
-            path,
-            || migration.check(),
-            |completed, total| {
-                if completed == total
-                    || last_report.get().is_none_or(|stamp| {
-                        stamp.elapsed() >= std::time::Duration::from_millis(100)
-                    })
-                {
-                    (migration.progress)(SchemaMigrationProgress::Backup { completed, total });
-                    last_report.set(Some(Instant::now()));
-                }
-            },
-        )?;
+        rebuild::backup_database(connection, path, &migration, |completed, total| {
+            if completed == total
+                || last_report
+                    .get()
+                    .is_none_or(|stamp| stamp.elapsed() >= std::time::Duration::from_millis(100))
+            {
+                (migration.progress)(SchemaMigrationProgress::Backup { completed, total });
+                last_report.set(Some(Instant::now()));
+            }
+        })?;
         Some(data_version)
     } else {
         None

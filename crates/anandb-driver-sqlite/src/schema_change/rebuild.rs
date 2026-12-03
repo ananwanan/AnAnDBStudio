@@ -456,7 +456,7 @@ fn replace_type(definition: &str, sql_type: &str) -> ChangeResult<String> {
 pub(super) fn backup_database(
     connection: &Connection,
     target: &Path,
-    check: impl Fn() -> ChangeResult<()>,
+    migration: &super::SchemaMigration<'_>,
     progress: impl Fn(u32, u32),
 ) -> ChangeResult<()> {
     if target.exists() {
@@ -468,10 +468,13 @@ pub(super) fn backup_database(
     let file = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
     {
         let mut destination = Connection::open(file.path()).map_err(error)?;
+        destination
+            .progress_handler(1000, Some(migration.interrupt()))
+            .map_err(error)?;
         {
             let backup = Backup::new(connection, &mut destination).map_err(error)?;
             loop {
-                check()?;
+                migration.check()?;
                 let result = backup.step(128).map_err(error)?;
                 let pages = backup.progress();
                 let total = pages.pagecount.max(0) as u32;
@@ -486,14 +489,16 @@ pub(super) fn backup_database(
                 }
             }
         }
-        let result: String = destination
-            .query_row("PRAGMA main.quick_check(1)", [], |row| row.get(0))
-            .map_err(error)?;
+        let result = destination.query_row("PRAGMA main.quick_check(1)", [], |row| {
+            row.get::<_, String>(0)
+        });
+        migration.check()?;
+        let result = result.map_err(error)?;
         if result != "ok" {
             return Err("The SQLite backup did not pass quick_check".into());
         }
     }
-    check()?;
+    migration.check()?;
     file.as_file().sync_all().map_err(error)?;
     file.persist_noclobber(target).map_err(error)?;
     Ok(())
