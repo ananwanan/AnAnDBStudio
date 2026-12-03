@@ -33,6 +33,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "anandb-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "anandb-driver-sqlite"
 version = "0.1.0"
 dependencies = [
