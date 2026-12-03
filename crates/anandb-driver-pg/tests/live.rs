@@ -345,10 +345,10 @@ fn live_reconstructs_view_from_vendor_definition_only_on_a_known_search_path() {
         &mut connection,
         format!(
             "CREATE SCHEMA {namespace}; SET search_path TO pg_catalog,{namespace};
-         CREATE TABLE t(x INTEGER);
+         CREATE TABLE {namespace}.t(x INTEGER);
          INSERT INTO t(x) VALUES (7);
-         CREATE VIEW v AS SELECT x AS \"select\" FROM t;
-         CREATE VIEW barrier WITH (security_barrier=true) AS SELECT x FROM t;"
+         CREATE VIEW {namespace}.v AS SELECT x AS \"select\" FROM t;
+         CREATE VIEW {namespace}.barrier WITH (security_barrier=true) AS SELECT x FROM t;"
         ),
         true,
     )
