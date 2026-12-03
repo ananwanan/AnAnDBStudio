@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { openSqliteTools, type ExportSource } from "@/components/sqlite-tools/open-tools";
 import { Button } from "@/components/ui/button";
 import type { DataTabSource } from "@/lib/data-tabs";
 import type { ResultInfo } from "@/services/browse-protocol";
@@ -16,35 +17,45 @@ function release(connectionId: string, sessionId: string) {
   void releaseResult(connectionId, sessionId).catch(error => console.warn(error.code ?? "Result release failed"));
 }
 
-export function DataResultPanel({ params, api }: IDockviewPanelProps<{ source?: DataTabSource }>) {
+export function DataResultPanel({ params, api, containerApi }: IDockviewPanelProps<{ source?: DataTabSource }>) {
   const { connections, closingIds } = useSqliteWorkspace();
   const source = params.source;
   const connection = connections.find(item => item.id === source?.connectionId);
   if (!source || !connection) {
     return <p role="status" className="p-3 text-xs">结果已失效。数据库连接已关闭。</p>;
   }
+  const onExport = containerApi
+    ? (selection: ExportSource) => openSqliteTools(containerApi, connection.id, selection)
+    : undefined;
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="数据浏览">
       {source.kind === "table" ? <TableResult source={source} panelId={api?.id}
-        blocked={closingIds?.includes(connection.id)} showError={() => api?.setActive()} /> : <QueryResult source={source} />}
+        blocked={closingIds?.includes(connection.id)} showError={() => api?.setActive()} onExport={onExport} /> : <QueryResult source={source} onExport={onExport} />}
     </section>
   );
 }
 
-function QueryResult({ source }: { source: Extract<DataTabSource, { kind: "query" }> }) {
+function QueryResult({ source, onExport }: { source: Extract<DataTabSource, { kind: "query" }>; onExport?: (source: ExportSource) => void }) {
   const [cancelled, setCancelled] = useState(false);
   if (cancelled) return <p role="status" className="p-3 text-xs">已取消加载，结果已释放。</p>;
-  return <ResultGrid connectionId={source.connectionId} info={source.info} onCancel={() => {
+  return <>
+    {onExport && <div className="border-b bg-card p-1">
+      <Button size="xs" variant="outline" onClick={() => onExport({ kind: "result", sessionId: source.info.id, columns: source.info.columns })}>
+        导出查询结果
+      </Button>
+    </div>}
+    <ResultGrid connectionId={source.connectionId} info={source.info} onCancel={() => {
     release(source.connectionId, source.info.id);
     setCancelled(true);
-  }} />;
+  }} /></>;
 }
 
-function TableResult({ source, panelId, blocked, showError }: {
+function TableResult({ source, panelId, blocked, showError, onExport }: {
   source: Extract<DataTabSource, { kind: "table" }>;
   panelId?: string;
   blocked?: boolean;
   showError: () => void;
+  onExport?: (source: ExportSource) => void;
 }) {
   const { connectionId, table, schema } = source;
   const [options, setOptions] = useState<TableOptions>({ sort: null, filter: null });
@@ -74,6 +85,10 @@ function TableResult({ source, panelId, blocked, showError }: {
           setOptions(next);
           refresh();
         }} onRefresh={refresh} />
+        {onExport && <Button size="xs" variant="outline" disabled={!info}
+          onClick={() => onExport({ kind: "table", table: { schema, table, ...options }, columns })}>
+          导出筛选结果
+        </Button>}
       </div>
       <EditControls info={info} table={table} edits={edits} />
       {cancelledRevision === revision

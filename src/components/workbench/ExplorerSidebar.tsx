@@ -101,10 +101,11 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
 interface ExplorerSidebarProps {
   onNewConnection: () => void;
   onCreateTable?: (id: string) => void;
+  onOpenTools?: (id: string) => void;
   onOpenTable?: (connectionId: string, schema: "main", table: string) => void;
 }
 
-export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable }: ExplorerSidebarProps) {
+export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onOpenTools }: ExplorerSidebarProps) {
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -182,6 +183,10 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable }:
             {onCreateTable && !selected.readOnly && (
               <Button size="xs" variant="outline" className="mb-2"
                 onClick={() => onCreateTable(selected.id)}>新建表</Button>
+            )}
+            {onOpenTools && (
+              <Button size="xs" variant="outline" className="mb-2 ml-1"
+                onClick={() => onOpenTools(selected.id)}>导入、导出与维护</Button>
             )}
             <input
               className="mb-2 w-full rounded border bg-background px-2 py-1 text-xs"
