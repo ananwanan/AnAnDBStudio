@@ -12,6 +12,10 @@ import {
     type SqliteSchemaObject,
     type SqliteSchemaColumn,
     type SqliteSchemaObjectKind,
+    type SqliteSchemaForeignKey,
+    type SqliteSchemaIndexTerm,
+    type SqliteSchemaIndex,
+    type SqliteSchemaTableOptions,
     type IpcCommandArgs,
     type IpcCommandName,
     type IpcCommandResult,
@@ -249,6 +253,83 @@ function decodeSchemaColumn(raw: unknown): SqliteSchemaColumn {
     };
 }
 
+const MAX_SCHEMA_RELATION_ENTRIES = 16384;
+
+function isNullableMetadataText(value: unknown): value is string | null {
+    return value === null || isMetadataText(value);
+}
+
+function decodeForeignKey(raw: unknown): SqliteSchemaForeignKey {
+    if (!isRecord(raw) || !isNonNegativeSafeInt(raw.id) ||
+        !isNonNegativeSafeInt(raw.sequence) || !isMetadataText(raw.referencedTable) ||
+        !isMetadataText(raw.fromColumn) || !isNullableMetadataText(raw.toColumn) ||
+        !isMetadataText(raw.onUpdate) || !isMetadataText(raw.onDelete) ||
+        !isMetadataText(raw.matchName)) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite foreign key");
+    }
+    return {
+        id: raw.id, sequence: raw.sequence, referencedTable: raw.referencedTable,
+        fromColumn: raw.fromColumn, toColumn: raw.toColumn, onUpdate: raw.onUpdate,
+        onDelete: raw.onDelete, matchName: raw.matchName,
+    };
+}
+
+function decodeIndexTerm(raw: unknown): SqliteSchemaIndexTerm {
+    if (!isRecord(raw) || !isNonNegativeSafeInt(raw.sequence) ||
+        typeof raw.cid !== "number" || !Number.isSafeInteger(raw.cid) || raw.cid < -2 ||
+        !isNullableMetadataText(raw.name) || typeof raw.descending !== "boolean" ||
+        !isNullableMetadataText(raw.collation) || typeof raw.key !== "boolean") {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite index term");
+    }
+    return {
+        sequence: raw.sequence, cid: raw.cid, name: raw.name,
+        descending: raw.descending, collation: raw.collation, key: raw.key,
+    };
+}
+
+function decodeIndex(raw: unknown): SqliteSchemaIndex {
+    if (!isRecord(raw) || !isMetadataText(raw.name) ||
+        typeof raw.unique !== "boolean" || !isMetadataText(raw.origin) ||
+        typeof raw.partial !== "boolean" || !Array.isArray(raw.terms) ||
+        raw.terms.length > MAX_SCHEMA_RELATION_ENTRIES) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite index metadata");
+    }
+    return { name: raw.name, unique: raw.unique, origin: raw.origin,
+        partial: raw.partial, terms: raw.terms.map(decodeIndexTerm) };
+}
+
+function decodeTableOptions(raw: unknown): SqliteSchemaTableOptions | null {
+    if (raw === null) return null;
+    if (!isRecord(raw) || !isMetadataText(raw.tableType) ||
+        typeof raw.withoutRowid !== "boolean" || typeof raw.strict !== "boolean") {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite table options");
+    }
+    return { tableType: raw.tableType, withoutRowid: raw.withoutRowid, strict: raw.strict };
+}
+
+function decodeSchemaDetails(raw: Record<string, unknown>): Partial<SqliteSchemaObject> {
+    if (raw.rawDdl === undefined && raw.ddlRequiresReview === undefined &&
+        raw.tableOptions === undefined && raw.foreignKeys === undefined && raw.indexes === undefined) {
+        return {};
+    }
+    if (!isNullableMetadataText(raw.rawDdl) || typeof raw.ddlRequiresReview !== "boolean" ||
+        (raw.rawDdl !== null && !raw.ddlRequiresReview) ||
+        !Array.isArray(raw.foreignKeys) || raw.foreignKeys.length > MAX_SCHEMA_RELATION_ENTRIES ||
+        !Array.isArray(raw.indexes) || raw.indexes.length > MAX_SCHEMA_RELATION_ENTRIES) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema details");
+    }
+    const tableOptions = decodeTableOptions(raw.tableOptions);
+    if ((raw.kind === "table") !== (tableOptions !== null) ||
+        (raw.kind !== "table" && (raw.foreignKeys.length !== 0 || raw.indexes.length !== 0))) {
+        throw new IpcError("INVALID_RESPONSE", "Unexpected SQLite table metadata");
+    }
+    return {
+        rawDdl: raw.rawDdl, ddlRequiresReview: raw.ddlRequiresReview, tableOptions,
+        foreignKeys: raw.foreignKeys.map(decodeForeignKey),
+        indexes: raw.indexes.map(decodeIndex),
+    };
+}
+
 function decodeSchemaObject(raw: unknown): SqliteSchemaObject {
     if (!isRecord(raw) ||
         !SCHEMA_OBJECT_KINDS.has(raw.kind as SqliteSchemaObjectKind) ||
@@ -267,6 +348,7 @@ function decodeSchemaObject(raw: unknown): SqliteSchemaObject {
         name: raw.name,
         tableName: raw.tableName,
         columns,
+        ...decodeSchemaDetails(raw),
     };
 }
 
@@ -277,6 +359,7 @@ function decodeSchemaSnapshot(raw: unknown): SqliteSchemaSnapshot {
     }
     let columnCount = 0;
     let textBytes = 0;
+    let relationCount = 0;
     const objects: SqliteSchemaObject[] = [];
     for (const entry of raw.objects) {
         const object = decodeSchemaObject(entry);
@@ -286,10 +369,36 @@ function decodeSchemaSnapshot(raw: unknown): SqliteSchemaSnapshot {
             textBytes += utf8ByteLength(column.name) + utf8ByteLength(column.declaredType);
             if (column.defaultSql !== null) textBytes += utf8ByteLength(column.defaultSql);
         }
-        if (columnCount > MAX_SCHEMA_COLUMNS || textBytes > MAX_SCHEMA_TEXT_BYTES) {
+        if (object.rawDdl != null) textBytes += utf8ByteLength(object.rawDdl);
+        if (object.tableOptions) textBytes += utf8ByteLength(object.tableOptions.tableType);
+        for (const fk of object.foreignKeys ?? []) {
+            relationCount += 1;
+            for (const value of [fk.referencedTable, fk.fromColumn, fk.toColumn,
+                fk.onUpdate, fk.onDelete, fk.matchName]) {
+                if (value !== null) textBytes += utf8ByteLength(value);
+            }
+        }
+        for (const index of object.indexes ?? []) {
+            relationCount += 1 + index.terms.length;
+            textBytes += utf8ByteLength(index.name) + utf8ByteLength(index.origin);
+            for (const term of index.terms) {
+                if (term.name !== null) textBytes += utf8ByteLength(term.name);
+                if (term.collation !== null) textBytes += utf8ByteLength(term.collation);
+            }
+        }
+        if (columnCount > MAX_SCHEMA_COLUMNS || textBytes > MAX_SCHEMA_TEXT_BYTES ||
+            relationCount > MAX_SCHEMA_RELATION_ENTRIES) {
             throw new IpcError("INVALID_RESPONSE", "SQLite schema response exceeds limits");
         }
         objects.push(object);
+    }
+    if (raw.schemaVersion !== undefined) {
+        // SQLite schema_version is a signed 32-bit cookie, not a monotonic counter.
+        if (typeof raw.schemaVersion !== "number" || !Number.isSafeInteger(raw.schemaVersion) ||
+            raw.schemaVersion < -2147483648 || raw.schemaVersion > 2147483647) {
+            throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema version");
+        }
+        return { schema: "main", objects, schemaVersion: raw.schemaVersion };
     }
     return { schema: "main", objects };
 }
