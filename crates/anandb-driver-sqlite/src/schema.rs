@@ -116,6 +116,7 @@ pub struct SchemaObjectIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TableDependencyImpact {
+    pub schema_version: i64,
     pub table: SchemaObjectIdentity,
     /// Objects directly owned by the table (indexes and triggers).
     pub owned: Vec<SchemaObjectIdentity>,
@@ -144,6 +145,7 @@ impl SchemaSnapshot {
             object.kind == SchemaObjectKind::Table && object.name.eq_ignore_ascii_case(table)
         })?;
         let mut impact = TableDependencyImpact {
+            schema_version: self.schema_version,
             table: self.identity(target),
             owned: Vec::new(),
             referencing_tables: Vec::new(),
