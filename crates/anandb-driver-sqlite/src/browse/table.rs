@@ -8,6 +8,7 @@ use super::{
 pub(crate) struct Table {
     sql: String,
     filter_value: Option<Value>,
+    export_sql: String,
     schema_version: i64,
     pub(crate) editing: Target,
     count_sql: String,
@@ -233,11 +234,13 @@ impl Table {
         }
         sql.push_str(" ORDER BY ");
         sql.push_str(&order.join(", "));
+        let export_sql = sql.clone();
         sql.push_str(" LIMIT ? OFFSET ?");
         Ok((
             Self {
                 sql,
                 filter_value,
+                export_sql,
                 schema_version: version,
                 editing,
                 count_sql: format!("SELECT count(*){source}"),
@@ -245,6 +248,22 @@ impl Table {
             },
             columns,
         ))
+    }
+
+    pub(crate) fn for_each_row<E: From<rusqlite::Error>>(
+        &self,
+        connection: &Connection,
+        mut visit: impl FnMut(&rusqlite::Row<'_>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut statement = connection.prepare(&self.export_sql)?;
+        let mut rows = match &self.filter_value {
+            Some(value) => statement.query([value])?,
+            None => statement.query([])?,
+        };
+        while let Some(row) = rows.next()? {
+            visit(row)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn count(&self, connection: &Connection) -> Result<usize, BrowseError> {

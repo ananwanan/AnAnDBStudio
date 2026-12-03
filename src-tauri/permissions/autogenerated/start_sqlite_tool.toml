@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-sqlite-tool"
+description = "Enables the start_sqlite_tool command without any pre-configured scope."
+commands.allow = ["start_sqlite_tool"]
+
+[[permission]]
+identifier = "deny-start-sqlite-tool"
+description = "Denies the start_sqlite_tool command without any pre-configured scope."
+commands.deny = ["start_sqlite_tool"]

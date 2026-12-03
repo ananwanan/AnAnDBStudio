@@ -2,6 +2,7 @@
 //! Registry locks are never held while waiting for a database worker.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -26,12 +27,19 @@ pub struct ConnectionInfo {
 struct ManagedConnection {
     worker: Arc<anandb_driver_sqlite::worker::ConnectionWorker>,
     info: ConnectionInfo,
+    path: PathBuf,
+}
+
+struct RestoreReservation {
+    registry: Arc<anandb_driver_sqlite::tools::TaskRegistry>,
+    job: String,
 }
 
 #[derive(Default)]
 pub struct ConnectionManager {
     next_id: AtomicU64,
     connections: Mutex<BTreeMap<u64, ManagedConnection>>,
+    restore_paths: Mutex<BTreeMap<PathBuf, RestoreReservation>>,
 }
 
 impl ConnectionManager {
@@ -57,6 +65,20 @@ impl ConnectionManager {
             )
         })?;
 
+        let path = database.path().to_owned();
+        let mut restoring = self.restore_paths.lock().map_err(|_| internal_error())?;
+        restoring.retain(|_, reservation| {
+            reservation
+                .registry
+                .is_active(&reservation.job)
+                .unwrap_or(true)
+        });
+        if restoring.keys().any(|target| paths_match(target, &path)) {
+            return Err(AppError::new(
+                AppErrorCode::ConnectionBusy,
+                "SQLite backup is being restored to this database",
+            ));
+        }
         let mut entries = self.connections.lock().map_err(|_| internal_error())?;
         if entries.len() >= MAX_CONNECTIONS {
             return Err(AppError::new(
@@ -85,6 +107,7 @@ impl ConnectionManager {
                         .map_err(|_| internal_error())?,
                 ),
                 info: info.clone(),
+                path,
             },
         );
         Ok(info)
@@ -111,6 +134,68 @@ impl ConnectionManager {
                     "SQLite connection not found",
                 )
             })
+    }
+
+    pub(crate) fn start_sqlite_restore(
+        &self,
+        id: String,
+        source: PathBuf,
+        timeout_ms: u64,
+        registry: Arc<anandb_driver_sqlite::tools::TaskRegistry>,
+    ) -> Result<String, AppError> {
+        use anandb_driver_sqlite::tools::ToolRequest;
+
+        let number = parse_connection_id(&id)?;
+        let source = source.canonicalize().map_err(|_| {
+            AppError::new(
+                AppErrorCode::InvalidArgument,
+                "SQLite backup file is unavailable",
+            )
+        })?;
+        let mut restoring = self.restore_paths.lock().map_err(|_| internal_error())?;
+        restoring.retain(|_, reservation| {
+            reservation
+                .registry
+                .is_active(&reservation.job)
+                .unwrap_or(true)
+        });
+        let entries = self.connections.lock().map_err(|_| internal_error())?;
+        let entry = entries.get(&number).ok_or_else(|| {
+            AppError::new(
+                AppErrorCode::ConnectionNotFound,
+                "SQLite connection not found",
+            )
+        })?;
+        if !source.is_file() || paths_match(&source, &entry.path) || entry.info.read_only {
+            return Err(AppError::new(
+                AppErrorCode::InvalidArgument,
+                "Restore requires a separate backup file and a writable destination",
+            ));
+        }
+        if restoring
+            .keys()
+            .any(|target| paths_match(target, &entry.path))
+            || entries
+                .iter()
+                .any(|(key, other)| *key != number && paths_match(&other.path, &entry.path))
+        {
+            return Err(AppError::new(
+                AppErrorCode::ConnectionBusy,
+                "Close every other connection to the restore destination first",
+            ));
+        }
+        let job = entry
+            .worker
+            .start_tool(&registry, id, ToolRequest::Restore(source), timeout_ms)
+            .map_err(crate::commands::tools::tool_error)?;
+        restoring.insert(
+            entry.path.clone(),
+            RestoreReservation {
+                registry,
+                job: job.clone(),
+            },
+        );
+        Ok(job)
     }
 
     pub fn schema(&self, id: String) -> Result<SchemaSnapshot, AppError> {
@@ -219,6 +304,10 @@ impl ConnectionManager {
             )
         })
     }
+}
+
+fn paths_match(left: &std::path::Path, right: &std::path::Path) -> bool {
+    left == right || same_file::is_same_file(left, right).unwrap_or(false)
 }
 
 fn parse_connection_id(id: &str) -> Result<u64, AppError> {

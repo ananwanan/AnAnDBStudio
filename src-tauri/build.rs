@@ -18,6 +18,10 @@ fn main() {
             "export_sqlite_selection",
             "commit_sqlite_edit",
             "cancel_sqlite_edit",
+            "pick_sqlite_tool_file",
+            "start_sqlite_tool",
+            "list_sqlite_tools",
+            "cancel_sqlite_tool",
         ]),
     ))
     .expect("failed to generate Tauri application permissions");

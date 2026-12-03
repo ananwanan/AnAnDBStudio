@@ -84,6 +84,17 @@ impl Sessions {
         }
     }
 
+    pub fn clear_tables(&mut self) {
+        self.entries.retain(|_, entry| {
+            if matches!(entry.session.source, Source::Table(_)) {
+                entry.session.cancelled.store(true, Ordering::Relaxed);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
     pub fn clear(&mut self) {
         for (_, entry) in std::mem::take(&mut self.entries) {
             entry.session.cancelled.store(true, Ordering::Relaxed);
