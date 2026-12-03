@@ -98,6 +98,8 @@ pub struct QueryColumn {
 pub struct QueryRequest {
     pub sql: String,
     pub timeout_ms: u64,
+    #[serde(default)]
+    pub script: bool,
 }
 
 impl QueryRequest {
