@@ -24,8 +24,8 @@ pub(crate) fn resolve(engine: Engine, capability: Capability) -> Result<Engine, 
 fn builtin_drivers() -> Result<DriverRegistry<Engine>, RegistryError> {
     let app_version = Version::parse(env!("CARGO_PKG_VERSION"))
         .map_err(|_| RegistryError::IncompatibleVersion)?;
-    let supported_app =
-        VersionReq::parse(">=0.1.0, <2.0.0").map_err(|_| RegistryError::IncompatibleVersion)?;
+    let supported_app = VersionReq::parse(&format!("={app_version}"))
+        .map_err(|_| RegistryError::IncompatibleVersion)?;
     let mut registry = DriverRegistry::new(app_version.clone());
     for (engine, id) in [
         (Engine::Sqlite, "anandb.sqlite"),

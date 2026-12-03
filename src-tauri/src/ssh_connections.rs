@@ -59,14 +59,13 @@ impl SshFiles {
         let mut paths = self.0.lock().map_err(|_| internal_error())?;
         let now = Instant::now();
         paths.retain(|_, item| item.expires_at > now);
-        if paths.len() >= MAX_SELECTED_FILES {
-            if let Some(expiring) = paths
+        if paths.len() >= MAX_SELECTED_FILES
+            && let Some(expiring) = paths
                 .iter()
                 .min_by_key(|(_, item)| item.expires_at)
                 .map(|(token, _)| token.clone())
-            {
-                paths.remove(&expiring);
-            }
+        {
+            paths.remove(&expiring);
         }
         let token = Uuid::new_v4().to_string();
         paths.insert(

@@ -69,7 +69,7 @@ impl fmt::Display for TunnelError {
             Self::UnknownHostKey => "No pinned SSH host key matches this server",
             Self::ChangedHostKey => "The SSH host key has changed",
             Self::RevokedHostKey => "The SSH host key has been revoked",
-            Self::HostCertificateUnsupported => "SSH host certificates require a pinned host key",
+            Self::HostCertificateUnsupported => "The SSH server presented a host certificate; this connection requires a raw key pin",
             Self::PrivateKeyUnavailable => {
                 "Unable to load the SSH private key with this passphrase"
             }
@@ -162,6 +162,7 @@ async fn connect(config: SshConfig, target: DatabaseEndpoint) -> Result<Tunnel, 
         keepalive_interval: Some(Duration::from_secs(15)),
         keepalive_max: 3,
         window_size: 256 * 1024,
+        channel_buffer_size: 16,
         ..Default::default()
     };
     let mut session = client::connect(Arc::new(config), (host.as_str(), port), handler).await?;
