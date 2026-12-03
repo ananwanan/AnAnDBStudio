@@ -622,7 +622,8 @@ mod tests {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
         assert!(expected.matches_structure(&read_schema_in_transaction(&tx).unwrap()));
         tx.execute_batch("ALTER TABLE item ADD COLUMN label TEXT;").unwrap();
-        tx.pragma_update(Some(rusqlite::DatabaseName::Main), "schema_version", expected.schema_version).unwrap();
+        tx.execute_batch(&format!("PRAGMA main.schema_version = {}", expected.schema_version))
+            .unwrap();
         let changed = read_schema_in_transaction(&tx).unwrap();
         assert_eq!(expected.schema_version, changed.schema_version);
         assert!(!expected.matches_structure(&changed));
