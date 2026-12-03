@@ -1,6 +1,9 @@
 //! Disk-backed, position-preserving result storage for remote database statements.
 
+mod export;
 pub mod worker;
+
+pub use export::ExportFormat;
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};

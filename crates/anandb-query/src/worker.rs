@@ -1,5 +1,6 @@
 //! A bounded one-owner session queue with cancellable query jobs.
 
+use std::io::Write;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
@@ -9,7 +10,7 @@ use anandb_core::{
 };
 use serde::Serialize;
 
-use crate::{QueryCapture, ResultPage, ResultSummary};
+use crate::{ExportFormat, QueryCapture, ResultPage, ResultSummary, export};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,6 +191,32 @@ impl SessionWorker {
             .as_mut()
             .ok_or_else(result_error)?
             .page(set, offset, limit)
+    }
+
+    pub fn validate_export(&self, id: &str, set: usize) -> Result<ResultSummary, DatabaseError> {
+        let state = self.state.lock().map_err(|_| worker_error())?;
+        state
+            .status
+            .as_ref()
+            .filter(|status| status.id == id && !status.running && !state.closed)
+            .and_then(|status| status.results.get(set))
+            .filter(|result| result.complete && !result.columns.is_empty())
+            .cloned()
+            .ok_or_else(|| DatabaseError::invalid("Export requires a completed row result"))
+    }
+
+    pub fn export(
+        &self,
+        id: &str,
+        set: usize,
+        format: ExportFormat,
+        spreadsheet_safe: bool,
+        output: &mut impl Write,
+    ) -> Result<usize, DatabaseError> {
+        let result = self.validate_export(id, set)?;
+        export::write_result(output, format, spreadsheet_safe, &result, |offset| {
+            self.page(id, set, offset, anandb_core::MAX_PAGE_ROWS)
+        })
     }
 
     pub fn cancel(&self, id: &str) -> Result<(), DatabaseError> {
