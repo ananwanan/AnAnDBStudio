@@ -38,6 +38,7 @@ fn main() {
             "cancel_remote_query",
             "get_remote_result_page",
             "browse_remote_table",
+            "choose_ssh_file",
         ]),
     ))
     .expect("failed to generate Tauri application permissions");

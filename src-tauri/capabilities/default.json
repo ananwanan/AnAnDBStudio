@@ -44,6 +44,7 @@
     "allow-cancel-remote-query",
     "allow-get-remote-result-page",
     "allow-browse-remote-table",
+    "allow-choose-ssh-file",
     "core:window:allow-destroy",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

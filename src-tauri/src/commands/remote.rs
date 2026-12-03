@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use anandb_core::{BrowseRequest, QueryRequest, SchemaObjectKind, SchemaSnapshot};
+use anandb_core::{BrowseRequest, Dialect, QueryRequest, SchemaObjectKind, SchemaSnapshot};
+use anandb_extensions::{Capability, Engine};
 use anandb_query::{
     ResultPage,
-    worker::{JobStatus, TablePage},
+    worker::{JobStatus, SessionWorker, TablePage},
 };
 use tauri::State;
 
@@ -11,6 +12,51 @@ use crate::error::{AppError, AppErrorCode};
 use crate::remote_connections::{
     RemoteConnection, RemoteConnectionRequest, RemoteManager, driver_error,
 };
+use crate::ssh_connections::{SshFiles, SshRequest};
+
+fn extension_engine(dialect: Dialect) -> Engine {
+    match dialect {
+        Dialect::PostgreSql => Engine::PostgreSql,
+        Dialect::MySql => Engine::MySql,
+        Dialect::MariaDb => Engine::MariaDb,
+    }
+}
+
+pub(super) fn authorized_worker(
+    manager: &RemoteManager,
+    id: &str,
+    capability: Capability,
+) -> Result<Arc<SessionWorker>, AppError> {
+    let worker = manager.worker(id)?;
+    crate::driver_registry::resolve(extension_engine(worker.info.dialect), capability)?;
+    Ok(worker)
+}
+
+async fn connect(
+    state: Arc<RemoteManager>,
+    files: &SshFiles,
+    request: RemoteConnectionRequest,
+    ssh: Option<SshRequest>,
+    test_only: bool,
+) -> Result<RemoteConnection, AppError> {
+    let engine = extension_engine(request.dialect);
+    crate::driver_registry::resolve(engine, Capability::Connect)?;
+    let Some(ssh) = ssh else {
+        return blocking(move || state.open(request, test_only)).await;
+    };
+    crate::driver_registry::resolve(engine, Capability::SshTunnel)?;
+    request.config.validate().map_err(driver_error)?;
+    let tunnel = ssh
+        .connect(
+            files,
+            request.config.host.clone(),
+            request.config.port,
+            request.config.connect_timeout_ms,
+        )
+        .await?;
+    let route = tunnel.local_addr();
+    blocking(move || state.open_at(request, test_only, Some(route), tunnel)).await
+}
 
 async fn blocking<T: Send + 'static>(
     action: impl FnOnce() -> Result<T, AppError> + Send + 'static,
@@ -28,19 +74,28 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 pub async fn open_remote_connection(
     state: State<'_, Arc<RemoteManager>>,
+    files: State<'_, Arc<SshFiles>>,
     request: RemoteConnectionRequest,
+    ssh: Option<SshRequest>,
 ) -> Result<RemoteConnection, AppError> {
-    let state = Arc::clone(state.inner());
-    blocking(move || state.open(request, false)).await
+    connect(
+        Arc::clone(state.inner()),
+        files.inner(),
+        request,
+        ssh,
+        false,
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn test_remote_connection(
     state: State<'_, Arc<RemoteManager>>,
+    files: State<'_, Arc<SshFiles>>,
     request: RemoteConnectionRequest,
+    ssh: Option<SshRequest>,
 ) -> Result<RemoteConnection, AppError> {
-    let state = Arc::clone(state.inner());
-    blocking(move || state.open(request, true)).await
+    connect(Arc::clone(state.inner()), files.inner(), request, ssh, true).await
 }
 
 #[tauri::command]
@@ -66,7 +121,12 @@ pub async fn get_remote_schema(
     id: String,
 ) -> Result<SchemaSnapshot, AppError> {
     let state = Arc::clone(state.inner());
-    blocking(move || state.worker(&id)?.schema().map_err(driver_error)).await
+    blocking(move || {
+        authorized_worker(&state, &id, Capability::Browse)?
+            .schema()
+            .map_err(driver_error)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -79,8 +139,7 @@ pub async fn get_remote_definition(
 ) -> Result<Option<String>, AppError> {
     let state = Arc::clone(state.inner());
     blocking(move || {
-        state
-            .worker(&id)?
+        authorized_worker(&state, &id, Capability::Browse)?
             .definition(namespace, kind, name)
             .map_err(driver_error)
     })
@@ -94,7 +153,12 @@ pub async fn start_remote_query(
     request: QueryRequest,
 ) -> Result<String, AppError> {
     let state = Arc::clone(state.inner());
-    blocking(move || state.worker(&id)?.start(request).map_err(driver_error)).await
+    blocking(move || {
+        authorized_worker(&state, &id, Capability::Query)?
+            .start(request)
+            .map_err(driver_error)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -143,5 +207,10 @@ pub async fn browse_remote_table(
     request: BrowseRequest,
 ) -> Result<TablePage, AppError> {
     let state = Arc::clone(state.inner());
-    blocking(move || state.worker(&id)?.browse(request).map_err(driver_error)).await
+    blocking(move || {
+        authorized_worker(&state, &id, Capability::Browse)?
+            .browse(request)
+            .map_err(driver_error)
+    })
+    .await
 }

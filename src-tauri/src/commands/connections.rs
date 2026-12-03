@@ -13,6 +13,7 @@ use anandb_driver_sqlite::{
     edit::{EditRequest, EditResult, MAX_EDIT_BYTES},
     schema_change::{SchemaChange, SchemaChangePlan, SchemaMigrationProgress},
 };
+use anandb_extensions::{Capability, Engine};
 
 #[tauri::command]
 pub async fn open_sqlite_connection(
@@ -20,6 +21,7 @@ pub async fn open_sqlite_connection(
     path: String,
     read_only: bool,
 ) -> Result<ConnectionInfo, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::Connect)?;
     let manager = Arc::clone(manager.inner());
     tauri::async_runtime::spawn_blocking(move || manager.open_existing(path, read_only))
         .await
@@ -52,6 +54,7 @@ pub async fn get_sqlite_schema(
     manager: State<'_, Arc<ConnectionManager>>,
     id: String,
 ) -> Result<SchemaSnapshot, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::Browse)?;
     let manager = Arc::clone(manager.inner());
     tauri::async_runtime::spawn_blocking(move || manager.schema(id))
         .await
@@ -60,6 +63,7 @@ pub async fn get_sqlite_schema(
 
 #[tauri::command]
 pub async fn plan_sqlite_create_table(payload: String) -> Result<CreateTablePlan, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::DesignSchema)?;
     parse_table_draft(&payload)?
         .plan()
         .map_err(|reason| AppError::new(AppErrorCode::InvalidArgument, reason))
@@ -72,6 +76,7 @@ pub async fn create_sqlite_table(
     payload: String,
     expected_version: i64,
 ) -> Result<CreateTablePlan, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::DesignSchema)?;
     let draft = parse_table_draft(&payload)?;
     let manager = Arc::clone(manager.inner());
     tauri::async_runtime::spawn_blocking(move || {
@@ -192,6 +197,7 @@ pub async fn start_sqlite_query(
     timeout_ms: u64,
     capture: Option<bool>,
 ) -> Result<String, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::Query)?;
     manager.start_query(id, sql, timeout_ms, capture.unwrap_or(false))
 }
 #[tauri::command]
@@ -219,6 +225,7 @@ pub async fn open_sqlite_table_result(
     timeout_ms: u64,
     count_rows: Option<bool>,
 ) -> Result<ResultInfo, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::Browse)?;
     let manager = Arc::clone(manager.inner());
     tauri::async_runtime::spawn_blocking(move || {
         manager.open_table(id, request, timeout_ms, count_rows.unwrap_or(false))
@@ -262,6 +269,7 @@ pub async fn commit_sqlite_edit(
     payload: String,
     timeout_ms: u64,
 ) -> Result<EditResult, AppError> {
+    crate::driver_registry::resolve(Engine::Sqlite, Capability::EditRows)?;
     if payload.len() > MAX_EDIT_BYTES {
         return Err(AppError::new(
             AppErrorCode::InvalidArgument,

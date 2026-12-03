@@ -484,6 +484,14 @@ const RESPONSE_DECODERS: {
     close_sqlite_connection: decodeVoid,
     get_sqlite_schema: decodeSchemaSnapshot,
     plan_sqlite_create_table: decodeCreateTablePlan,
+    choose_ssh_file: (raw) => {
+        if (raw === null) return null;
+        if (!isRecord(raw) || typeof raw.token !== "string" || !/^[a-f0-9-]{36}$/.test(raw.token) ||
+            typeof raw.name !== "string" || raw.name.length === 0 || raw.name.length > 500) {
+            throw new IpcError("INVALID_RESPONSE", "Invalid SSH file selection");
+        }
+        return { token: raw.token, name: raw.name };
+    },
     create_sqlite_table: decodeCreateTablePlan,
     plan_sqlite_schema_change: decodeSchemaChangePlan,
     commit_sqlite_schema_change: decodeSchemaChangePlan,

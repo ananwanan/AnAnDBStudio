@@ -1,4 +1,5 @@
 import { isRecord, isUint } from "./result-values";
+import type { SshRequest } from "./ssh-connections";
 
 export type RemoteDialect = "postgresql" | "mysql" | "mariadb";
 export interface RemoteConfig {
@@ -104,8 +105,8 @@ export interface RemoteBrowseRequest {
 }
 
 export interface RemoteCommands {
-  open_remote_connection: { args: { request: RemoteConnectionRequest }; result: RemoteConnection };
-  test_remote_connection: { args: { request: RemoteConnectionRequest }; result: RemoteConnection };
+  open_remote_connection: { args: { request: RemoteConnectionRequest; ssh?: SshRequest }; result: RemoteConnection };
+  test_remote_connection: { args: { request: RemoteConnectionRequest; ssh?: SshRequest }; result: RemoteConnection };
   list_remote_connections: { args: undefined; result: RemoteConnection[] };
   close_remote_connection: { args: { id: string }; result: void };
   get_remote_schema: { args: { id: string }; result: RemoteSchemaSnapshot };
