@@ -6,9 +6,9 @@
 
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack)
 
-AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。**首个目标是提供可靠、可用于实际工作的 SQLite 3 管理体验**，随后扩展 PostgreSQL、MySQL 与 MariaDB。
+AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。工作台支持 SQLite 3、PostgreSQL、MySQL 和 MariaDB。
 
-M0–M4 已合入 `dev`。后续里程碑的实现、待验证事项及限制以开发记录为准。 [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [验收记录](docs/acceptance)
+M0–M4 已合入 `dev`。M5–M10 的实现与发布准备汇入本地集成分支，各引擎的能力边界和待验事项见开发记录。 [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [验收记录](docs/acceptance)
 
 ## Product goals / 产品目标
 
@@ -18,7 +18,7 @@ M0–M4 已合入 `dev`。后续里程碑的实现、待验证事项及限制以
 - **Safe data operations**：待提交修改预览、事务提交/回滚、只读连接、明确的危险操作确认。
 - **Visual schema tools**：表与索引设计器、DDL 预览、SQLite 安全迁移。
 - **Cross-platform desktop**：优先验证 Windows / Linux，macOS 纳入正式发布目标。
-- **Extensible drivers**：首发 SQLite 3；后续 PostgreSQL、MySQL / MariaDB。
+- **Extensible drivers**：SQLite、PostgreSQL、MySQL 和 MariaDB 复用工作台，按引擎能力开放数据编辑和结构操作。
 
 ## Technical stack / 技术栈
 
@@ -207,6 +207,8 @@ pnpm tauri dev
 
 - [安装、升级与恢复](docs/user-guide/install.md)
 - [数据库工作台](docs/user-guide/database-workbench.md)
+- [ER 图、结构比较与高级工作台](docs/user-guide/advanced-workbench.md)
+- [远程结果导出](docs/user-guide/remote-result-export.md) · [远程 JSON Lines 导入](docs/user-guide/remote-jsonl-import.md)
 - [开发构建及集成测试](docs/developer-guide/build-and-test.md)
 - [打包、签名和发布](docs/release/maintainer.md)
 - [诊断及更新安全](docs/security/diagnostics-and-updates.md)

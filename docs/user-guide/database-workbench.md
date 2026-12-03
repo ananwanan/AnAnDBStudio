@@ -12,11 +12,11 @@
 
 ## PostgreSQL
 
-在「新建连接」切到「远程数据库」，选择 PostgreSQL，输入主机、端口、数据库名和用户名。默认端口为 5432。生产连接应使用验证证书及服务器名的 TLS 配置。连接后按 schema 查找对象、查看定义、打开 SQL 查询或分页浏览。浏览页使用只读网格。服务器扩展类型、会话级 `search_path` 和账号权限会影响可见对象。 [PostgreSQL 适配与限制](../architecture/M7-postgresql.md)
+在「新建连接」切到「远程数据库」，选择 PostgreSQL，输入主机、端口、数据库名和用户名。默认端口为 5432。生产连接应使用验证证书及服务器名的 TLS 配置。连接后按 schema 查找对象、查看定义、打开 SQL 查询或分页浏览。有可用主键的普通表提供事务化行编辑和 JSON Lines 导入。结构设计器可预览表、字段、索引、约束、视图和序列操作。服务器扩展类型、会话级 `search_path` 和账号权限会影响可见对象。 [PostgreSQL 适配与限制](../architecture/M7-postgresql.md)
 
 ## MySQL 和 MariaDB
 
-在「新建连接」切到「远程数据库」，选择 MySQL 或 MariaDB，默认端口为 3306。连接后可查看服务器版本、浏览对象和分页数据，或在 SQL 标签执行语句。使用 `EXPLAIN` 查看计划。驱动根据实际版本、存储引擎及 SQL Mode 决定能力。桌面浏览页使用只读网格。手动执行 DDL 前检查数据恢复路径，因为服务器可能隐式提交。 [MySQL 和 MariaDB 适配与限制](../architecture/M8-mysql-mariadb.md)
+在「新建连接」切到「远程数据库」，选择 MySQL 或 MariaDB，默认端口为 3306。连接后可查看服务器版本、浏览对象和分页数据，或在 SQL 标签执行语句。使用 `EXPLAIN` 查看计划。驱动根据实际版本、存储引擎及 SQL Mode 决定能力。具有可验证主键和事务能力的 InnoDB 表可编辑和导入 JSON Lines。结构设计器会显示隐式提交边界。手动执行 DDL 前检查数据恢复路径，因为服务器可能隐式提交。 [MySQL 和 MariaDB 适配与限制](../architecture/M8-mysql-mariadb.md)
 
 ## SQL IDE
 
@@ -27,6 +27,8 @@ SQL 文件、格式化、片段和收藏的入口见编辑器工具。连接到�
 ## 导入、导出与维护
 
 SQLite Explorer 的连接工具入口集中提供导入、导出与维护。导入前先查看样本、目标列映射、编码、分隔符、NULL 规则和冲突策略，再确认事务化导入。CSV/TSV 导出给电子表格时可启用公式转义。JSON 的行以字段位置标识，整数及 BLOB 保留独立的无损值表示。表标签的筛选结果和查询的保留快照可以分别导出。
+
+远程查询的完整结果支持 CSV、TSV、JSON 或 JSON Lines。远程可编辑表支持从原生文件对话框选取命名字段 JSON Lines、预览并确认单批事务导入。 [远程结果导出](remote-result-export.md) · [远程 JSON Lines 导入](remote-jsonl-import.md)
 
 SQL dump 可选择表及结构、数据范围。导入 SQL 之前保留独立备份并阅读目标连接的写入限制。在线备份在源连接仍打开时生成一致的文件。恢复前校验备份，关闭或协调同一数据库文件的其他连接，并确认目标。VACUUM 会重写数据库文件，运行前检查可用磁盘空间与是否有新的写入作业。 [导入与维护边界](../architecture/M6-import-export.md)
 

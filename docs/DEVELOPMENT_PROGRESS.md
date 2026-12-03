@@ -51,8 +51,24 @@
 | M5 | `8fd7aa8`、`56fe262`、`f0db572`、`f339191`、`e245f39`。 [验收](acceptance/M5.md) |
 | M6 | `7e63013`、`0caa449`、`7693131`、`2f4cee4`、`4b52ab9`。 [验收](acceptance/M6.md) |
 | M7 | `50e1456`、`92528ec`、`f1a4eca`、`5e7772c`、`490d5fa`、`08cfc65`。 [验收](acceptance/M7.md) |
-| M8 | `232c792`、`f215e48`、`c6b34fc`、`7eefb51`。共享传输 `5c10522`、`dc2b889`、`1b1fd43`。 [验收](acceptance/M8.md) |
+| M8 | `232c792`、`f215e48`、`c6b34fc`、`7eefb51`、`f6502cb`。共享传输 `5c10522`、`dc2b889`、`1b1fd43`。 [验收](acceptance/M8.md) |
 | M9 | `2e1212f`、`0aa3ca2`、`8c58bf1`、`e4e6e28`、`9fa02b0`、`4ee337c`、`0c8837a`。 [工作台验收](acceptance/M9-workbench.md) · [SSH 与扩展验收](acceptance/M9-ssh-extensions.md) |
-| M10 | `613142e`、`68ddd51`、`e131b11`。 [验收](acceptance/M10.md) |
+| M10 | `613142e`、`68ddd51`、`e131b11`、`592e0a4`。 [验收](acceptance/M10.md) |
 
 当前集成提交可用 `git log -1 --oneline feat/m5-m10-integration` 查询。已执行的检查、原生平台限制及正式发布依赖见 [集中验收记录](PENDING_VALIDATION.md)。
+
+
+## 驱动能力
+
+| 能力 | SQLite | PostgreSQL | MySQL / MariaDB |
+| --- | --- | --- | --- |
+| 连接 | SQLite 文件、只读和读写 | 远程、TLS、系统凭据、SSH | 远程、TLS、系统凭据、SSH、产品和版本识别 |
+| 查询 | 多语句、取消、有界预览与结果页 | 顺序脚本、原生取消、二进制单语句类型和有界结果页 | 顺序脚本、服务端取消、uint64/Decimal 保真和有界结果页 |
+| 表编辑 | 通过可靠主键或可验证 rowid 定位 | 普通表、可靠主键及独立短事务 | 有可靠主键且触发器条件满足的 InnoDB 表 |
+| 结构计划 | 原生 DDL 与事务化重建 | 支持范围内的事务化 DDL | 单语句、显式隐式提交边界 |
+| 文件任务 | CSV、TSV、JSON、JSONL、SQL dump、原生备份和恢复 | 四格式结果导出、限额内事务化 JSONL 导入 | 四格式结果导出、限额内事务化 JSONL 导入 |
+| 关系与比较 | 实际外键、普通新表和索引预览 | 实际外键、普通视图同步预览 | 实际外键、普通 InnoDB 新表同步预览 |
+
+新增 Rust workspace 成员为 `anandb-core`、`anandb-query`、`anandb-driver-pg`、`anandb-driver-mysql`、`anandb-ssh` 和 `anandb-extensions`。既有 SQLite 驱动及 Tauri crate 扩展原生工具。前端新增结构设计、SQLite 工具、远程对象与结果、ER、比较、命令面板、活动、语言和更新入口。IPC 命令注册与权限清单由静态审计校验。 [依赖许可](release/third-party-licenses.md) · [IPC 审计](../scripts/m05-security.test.mjs)
+
+完整提交列表可从 `git log --oneline origin/dev..feat/m5-m10-integration` 获取。里程碑本地分支保留；正式发布分支和标签由维护者管理。
