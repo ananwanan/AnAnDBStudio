@@ -4,12 +4,11 @@
 >
 > 现代化、跨平台的专业数据库管理工具。
 
-[![Status](https://img.shields.io/badge/status-planning-blue)](#project-status)
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack)
 
-AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。**首个目标是提供可靠、可用于实际工作的 SQLite 3 管理体验**，随后扩展 PostgreSQL、MySQL 与 MariaDB。
+AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。工作台支持 SQLite 3、PostgreSQL、MySQL 和 MariaDB。
 
-> **项目状态（2026-11-07）：规划阶段。** 当前 README 描述的是技术决策、产品目标与计划，不代表功能已实现或测试通过。`v0.1.0` 是首个计划中的 MVP 版本，不是已发布版本。
+M0–M4 已合入 `dev`。M5–M10 的实现与发布准备汇入本地集成分支，各引擎的能力边界和待验事项见开发记录。 [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [验收记录](docs/acceptance)
 
 ## Product goals / 产品目标
 
@@ -19,7 +18,7 @@ AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 
 - **Safe data operations**：待提交修改预览、事务提交/回滚、只读连接、明确的危险操作确认。
 - **Visual schema tools**：表与索引设计器、DDL 预览、SQLite 安全迁移。
 - **Cross-platform desktop**：优先验证 Windows / Linux，macOS 纳入正式发布目标。
-- **Extensible drivers**：首发 SQLite 3；后续 PostgreSQL、MySQL / MariaDB。
+- **Extensible drivers**：SQLite、PostgreSQL、MySQL 和 MariaDB 复用工作台，按引擎能力开放数据编辑和结构操作。
 
 ## Technical stack / 技术栈
 
@@ -32,7 +31,7 @@ AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 
 | SQL editor | Monaco Editor | SQL editing experience |
 | Data grid | AG Grid Community | Virtualized result display and editing |
 | Workspace | Dockview | Tabs, docking, split panels, layout persistence |
-| Frontend state | Zustand | UI state management |
+| Frontend state | React `useSyncExternalStore` (M1.4); Zustand is a future option | Process-local connection and schema state |
 | SQLite driver | rusqlite | SQLite 3 implementation |
 | Async orchestration | Tokio + dedicated DB workers | Job control, cancellation and messages |
 | Transport | Tauri commands + channels | Typed request/response and incremental results |
@@ -120,6 +119,35 @@ Every milestone requires documented acceptance evidence. **A milestone is not co
 | **M9 — Advanced Tools** | SSH, ER diagrams, schema comparison, extension design | Security/performance review of advanced features |
 | **M10 — Release** | Windows/Linux/macOS packaging, signing, QA, release process | Release gates pass; **target v1.0.0** |
 
+### M2 breakdown / SQL IDE 拆分
+
+| Task | Deliverable | Current status |
+| --- | --- | --- |
+| **M2.1** | Monaco SQL editor, independent Dockview query tabs, per-tab connection binding and local draft recovery | Integrated into `dev` via PR #8; maintainer reports M2 end-to-end desktop validation passed (see [M2 acceptance](docs/acceptance/M2.md)) |
+| **M2.2** | Asynchronous per-connection SQL execution jobs and typed error/result protocol | Implemented; bounded worker result slots and validated IPC |
+| **M2.3** | Multi-statement execution, UTF-16 error locations, cancellation and timeout | Implemented; stop-on-error, rollback of open transactions |
+| **M2.4** | Result preview, session history, Ctrl/Cmd+Enter, platform acceptance | Implemented; maintainer-reported validation passed; [automated evidence and CI distinction](docs/acceptance/M2.md) |
+
+### M3 breakdown / Data Browser 拆分
+
+| Task | Deliverable | Acceptance focus |
+| --- | --- | --- |
+| **M3.1** | AG Grid Community read-only result tabs integrated with Dockview | SELECT results display in separate dockable tabs; correct column ordering and basic type rendering |
+| **M3.2** | Bounded backend page/cursor protocol and result lifetime | Fetch pages on demand without collecting an unbounded result set; explicit cleanup/cancellation |
+| **M3.3** | Virtual scrolling, incremental loading and cache limits | Large tables stay responsive with bounded memory |
+| **M3.4** | Table browsing, filtering and sorting | Stable, correct navigation with backend-aware filter/sort semantics |
+| **M3.5** | SQLite value fidelity, copy/export-selection and cross-platform acceptance | Preserve NULL, BLOB, 64-bit integers and duplicate column labels without lossy conversion |
+
+M3 提供表浏览、分页 SQL 结果、虚拟网格、排序和筛选，以及选区复制与 CSV/TSV 导出。SQL 执行默认显示至多 200 行预览。勾选「保留完整结果」可在原查询执行时生成分页结果。 [M3 开发路线](docs/roadmap/M3.md) · [架构与 IPC](docs/architecture/M3-data-browser.md) · [平台验收](docs/acceptance/M3.md)
+
+### M4 SQLite 数据编辑
+
+1. 使用读写模式连接 SQLite，在 Explorer 双击普通表。双击单元格或按 F2 开始编辑，Enter 暂存，Esc 取消。
+2. 用「新增行」设置各列的类型和值。用「删除选中行」标记原有行，或在「查看修改集」中取消待新增行。
+3. 检查修改集里的行身份、原值、新值和删除数量，再选择「保存修改」。整批成功后会重新读取表。失败会保留草稿，便于核对并修正。
+
+每张表单独提交，每批最多 256 行和 1 MiB。只读连接、任意 SQL 结果、没有唯一行身份的表，以及包含截断预览的行保留只读。已提交的写入由 SQLite 持久保存。「放弃修改」仅清除当前草稿。 [M4 开发路线](docs/roadmap/M4.md) · [架构与限制](docs/architecture/M4-data-editing.md) · [平台验收](docs/acceptance/M4.md)
+
 ### M0 breakdown / 第一阶段拆分
 
 | Task | Deliverable | Acceptance |
@@ -128,10 +156,20 @@ Every milestone requires documented acceptance evidence. **A milestone is not co
 | **M0.2** | Rust workspace, lint/format, test baseline, CI | `cargo fmt` / `cargo clippy` / tests + frontend checks run |
 | **M0.3** | shadcn/ui, Tailwind, theme tokens, dark/light mode | Theme remains consistent across components |
 | **M0.4** | Dockview explorer/editor/result layout | Tabs/panels work; layout can be saved/restored |
-| **M0.5** | Typed Tauri IPC, shared errors, safe command boundary | A minimal typed frontend-to-Rust command works |
-| **M0.6** | Startup, persistence, Windows/Linux acceptance | Repeatable smoke-test evidence documented |
+| **M0.5** | Typed Tauri IPC, shared errors, safe command boundary | Accepted and merged into `dev` (PR #4) |
+| **M0.6** | Startup, persistence, Windows/Linux acceptance | PR #5 merged; integrated `dev` CI passed, GUI/recovery maintainer-reported passed |
 
-Start with **M0.1** and proceed incrementally. Do **not** implement SQLite CRUD or PostgreSQL during M0 just to enlarge the scope.
+### M1 breakdown / SQLite Core 拆分
+
+| Task | Delivered scope | Evidence / current status |
+| --- | --- | --- |
+| **M1.1** | Tauri-independent SQLite driver; existing files, read-only/read-write open | Integrated via PR #6; backend CI passed |
+| **M1.2** | Connection registry, typed open/list/close IPC | Integrated via PR #6; backend CI passed |
+| **M1.3** | Bounded main-schema discovery, typed schema IPC | Integrated via PR #6; backend CI passed |
+| **M1.4** | Native connection dialog, workspace state, interactive schema explorer | [PR #7](https://github.com/ananwanan/AnAnDBStudio/pull/7) merged into `dev`; maintainer-reported local tests and GUI verification pass |
+| **M1.5** | Connection lifecycle and error hardening | Integrated via PR #6; backend CI passed |
+
+**Current progress (2026-11-11):** M0/M1 and all M2 SQL IDE deliverables are integrated into `dev` via [PR #9](https://github.com/ananwanan/AnAnDBStudio/pull/9) (merge commit `b667963`). Maintainer-reported M2 desktop validation passed; Windows/Ubuntu PR CI was in progress at merge time and must be assessed independently. See [M1 acceptance](docs/acceptance/M1.md), [M2.1 acceptance](docs/acceptance/M2.1.md), and [M2 acceptance](docs/acceptance/M2.md). M3 Data Browser is implemented on its feature branch, with verification recorded separately.
 
 ## Engineering invariants / 工程底线
 
@@ -160,25 +198,33 @@ Acceptance evidence belongs under `docs/acceptance/` when that directory is crea
 
 ## Getting started / 快速开始
 
-**This repository is currently documentation-only.** The commands below become applicable **after M0.1 scaffolding**; they are not yet executable here.
+在当前分支安装锁定依赖，启动桌面工作台。
 
-```powershell
-pnpm install
+```sh
+pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
+
+- [安装、升级与恢复](docs/user-guide/install.md)
+- [数据库工作台](docs/user-guide/database-workbench.md)
+- [ER 图、结构比较与高级工作台](docs/user-guide/advanced-workbench.md)
+- [远程结果导出](docs/user-guide/remote-result-export.md) · [远程 JSON Lines 导入](docs/user-guide/remote-jsonl-import.md)
+- [开发构建及集成测试](docs/developer-guide/build-and-test.md)
+- [打包、签名和发布](docs/release/maintainer.md)
+- [诊断及更新安全](docs/security/diagnostics-and-updates.md)
 
 Rust/toolchain and platform dependencies follow the official Tauri 2 setup instructions:
 https://v2.tauri.app/start/prerequisites/
 
-## Planned application identity
+## Application identity / 应用标识
 
 | Field | Value |
 | --- | --- |
 | Product | AnAnDB Studio |
 | Repository | `ananwanan/AnAnDBStudio` |
-| Executable (planned) | `anandb` / `anandb.exe` |
-| Application identifier (planned) | `cc.ananwanan.anandb` |
-| First MVP target | `v0.1.0` (M4) |
+| Executable | `anandb` / `anandb.exe` |
+| Application identifier | `cc.ananwanan.anandb` |
+| Stable release target | `v1.0.0` |
 
 ## Contributing and agent guidance
 
@@ -186,4 +232,4 @@ See [AGENTS.md](AGENTS.md) for architecture constraints, work sequencing, coding
 
 ## License
 
-**Not yet selected.** Do not assume this repository or its future releases are open source under a specific license until a `LICENSE` file is added.
+项目许可由维护者决策。第三方分发义务按锁定的依赖和工件内容核对。 [第三方组件与许可](docs/release/third-party-licenses.md)

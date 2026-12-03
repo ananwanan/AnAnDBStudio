@@ -1,0 +1,55 @@
+name: Database integration
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: postgres
+            command: cargo test --locked -p anandb-driver-pg --test live
+          - database: mysql
+            port: 13306
+            command: cargo test --locked -p anandb-driver-mysql --test server --test trigger -- --ignored
+          - database: mariadb
+            port: 13307
+            command: cargo test --locked -p anandb-driver-mysql --test server --test trigger -- --ignored
+    env:
+      ANANDB_TEST_PG_HOST: 127.0.0.1
+      ANANDB_TEST_PG_PORT: 15432
+      ANANDB_TEST_PG_DATABASE: anandb_test
+      ANANDB_TEST_PG_USER: anandb_test
+      ANANDB_TEST_PG_PASSWORD: anandb_fixture_password
+      ANANDB_MYSQL_HOST: 127.0.0.1
+      ANANDB_MYSQL_PORT: ${{ matrix.port }}
+      ANANDB_MYSQL_DATABASE: anandb_test
+      ANANDB_MYSQL_USERNAME: anandb_test
+      ANANDB_MYSQL_PASSWORD: anandb_fixture_password
+      ANANDB_MYSQL_EXPECT_DIALECT: ${{ matrix.database }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.database }}
+      - name: Start disposable database
+        run: docker compose -f tests/integration/compose.yaml up -d --wait --wait-timeout 120 ${{ matrix.database }}
+      - name: Run database tests
+        run: ${{ matrix.command }}
+      - name: Remove database volumes
+        if: always()
+        run: docker compose -f tests/integration/compose.yaml down -v

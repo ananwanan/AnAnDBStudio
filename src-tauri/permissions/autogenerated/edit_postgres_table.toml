@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-postgres-table"
+description = "Enables the edit_postgres_table command without any pre-configured scope."
+commands.allow = ["edit_postgres_table"]
+
+[[permission]]
+identifier = "deny-edit-postgres-table"
+description = "Denies the edit_postgres_table command without any pre-configured scope."
+commands.deny = ["edit_postgres_table"]

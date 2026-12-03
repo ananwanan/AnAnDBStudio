@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-sqlite-query"
+description = "Enables the start_sqlite_query command without any pre-configured scope."
+commands.allow = ["start_sqlite_query"]
+
+[[permission]]
+identifier = "deny-start-sqlite-query"
+description = "Denies the start_sqlite_query command without any pre-configured scope."
+commands.deny = ["start_sqlite_query"]

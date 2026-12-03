@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-sqlite-schema-sync"
+description = "Enables the preview_sqlite_schema_sync command without any pre-configured scope."
+commands.allow = ["preview_sqlite_schema_sync"]
+
+[[permission]]
+identifier = "deny-preview-sqlite-schema-sync"
+description = "Denies the preview_sqlite_schema_sync command without any pre-configured scope."
+commands.deny = ["preview_sqlite_schema_sync"]

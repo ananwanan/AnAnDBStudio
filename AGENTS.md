@@ -8,8 +8,9 @@ This document defines repository-wide instructions for coding agents and contrib
 - Product: **AnAnDB Studio**
 - Goal: a professional, cross-platform database management desktop application comparable in workflow ambition to Navicat and DBeaver.
 - Selected stack: **Tauri 2 + Rust (stable) + React + TypeScript + Vite**.
-- First supported database: **SQLite 3**. PostgreSQL and MySQL/MariaDB are planned for later milestones.
-- At documentation initialization (2026-11-07), the repository is **planning/documentation-only**. Do not assume the app, workspace, CI, dependency configuration, tests, or modules already exist.
+- Drivers on the M5–M10 integration branch cover SQLite 3, PostgreSQL, MySQL, and MariaDB. Track supported operations and verification in `docs/DEVELOPMENT_PROGRESS.md`.
+- Remote editable rows require driver-validated identities and original values. Keep SQLite, PostgreSQL and MySQL/MariaDB schema transaction boundaries explicit in preview and error handling.
+- Historical note: development began as documentation-only on 2026-11-07. As of 2026-11-08, M0 PRs #1–#5 were merged into `dev`; the M0 GUI/recovery checks were maintainer-reported passed, and integrated Windows/Ubuntu CI succeeded. SQLite M1.1–M1.3/M1.5 backend was integrated via PR #6, with all four jobs successful on [run 42483034461](https://github.com/ananwanan/AnAnDBStudio/actions/runs/42483034461). M1.4 dialog/explorer was merged via PR #7; the maintainer reports local tests and functional verification passed. Integrated M1 final-head CI and desktop acceptance still require review. M2.1 Monaco SQL tabs are implemented on `feat/m2.1-monaco-sql-tabs`; 2026-11-09 Windows/Ubuntu CI (run 42638572278) passed all 4 jobs; GUI acceptance remains pending. See `docs/acceptance/M1.md`.
 - `README.md` is the product/roadmap source of truth. Do not mark planned features as implemented without evidence.
 
 ## 2. Roadmap and task boundaries
@@ -109,7 +110,7 @@ Never create empty placeholder crates just to match this diagram.
 
 - Use React functional components and TypeScript strict typing.
 - Keep Tauri IPC calls centralized in typed service adapters; do not scatter stringly typed `invoke` calls among UI controls.
-- Keep state ownership clear: transient component state locally, shared workbench state via Zustand, long-running result state via dedicated services.
+- Keep state ownership clear: transient component state locally; M1.4 uses a centralized `useSyncExternalStore` SQLite workspace store. Introduce Zustand only if justified by later complexity; long-running result state belongs in dedicated services.
 - Use Monaco for SQL editing, Dockview for layout, AG Grid **Community** for data grids unless an explicit licensing decision changes this.
 - Do not rely on paid AG Grid Enterprise features in the community build.
 - Virtualize large lists/tables and avoid unnecessary rerendering of all result rows.
@@ -164,8 +165,23 @@ For milestone closeout, add or update `docs/acceptance/MX.md` with environment, 
 - Keep dependency usage and license obligations documented; project license is undecided until a LICENSE file exists.
 - Never add CI badge/status, coverage numbers or version claims that are not backed by real builds/releases.
 
-## 9. Immediate next action
+## 9. M3 result sessions
 
-**M0.1**: initialize the Tauri 2 / React / TypeScript / Vite shell, confirm a desktop window launches, and retain a clean, minimal structure ready for M0.2. Do not treat this documentation initialization as M0.1 completion.
+- Use the existing connection worker for table browsing. Keep table page reads short and release any transaction opened for that page. SQL editor transactions retain their original lifecycle.
+- Full SQL results are opt-in and captured during the original execution. Never replay a script to fetch pages. Keep session data out of persisted Dockview layouts. See [M3 architecture](docs/architecture/M3-data-browser.md).
+- Keep the selection export command scoped to a native save dialog, with a bounded UTF-8 payload and an atomic create operation.
 
-For the definitive scope and milestones, read [README.md](README.md).
+## 10. Milestone acceptance
+
+**M3 was merged into `dev` via PR #10.** See [M3 acceptance](docs/acceptance/M3.md) for verified and pending checks.
+
+**M4 is implemented on `feat/m4-data-editing` and awaits acceptance.** Keep grid drafts in memory and submit structured changes through the connection worker. Use one transaction per table, compare complete original rows by SQLite identity, and leave manual SQL transactions under the editor's control. Retain drafts when a save fails or its outcome is uncertain. See [M4 architecture](docs/architecture/M4-data-editing.md) and [M4 acceptance](docs/acceptance/M4.md) for limits and evidence. The v0.1.0 MVP target awaits sign-off.
+
+**Historical M2 milestone acceptance:** M2 was integrated into `dev` via PRs #8 and #9. See [M2 acceptance](docs/acceptance/M2.md) for reported and automated evidence.
+
+## 11. Release engineering
+
+- The application identity is AnAnDB Studio, executable `anandb`, bundle identifier `cc.ananwanan.anandb`. Keep this identity stable across packaging targets. See the [upgrade and recovery guide](docs/user-guide/install.md) before changing profile paths.
+- Keep the package and Rust version in sync. Default packages ship with in-app updates disabled. Signed release artifacts require a protected environment and must verify against the build-time public key and announced version.
+- Keep lifecycle diagnostics local and use fixed event codes. Credentials, SQL, database contents and user paths belong outside diagnostics.
+- Packaging workflows prepare and upload testable artifacts. Follow the [maintainer release procedure](docs/release/maintainer.md) for the manual release gate and [third-party license notes](docs/release/third-party-licenses.md) for distribution.

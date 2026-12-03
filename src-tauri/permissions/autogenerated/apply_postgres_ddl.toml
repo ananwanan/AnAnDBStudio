@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-postgres-ddl"
+description = "Enables the apply_postgres_ddl command without any pre-configured scope."
+commands.allow = ["apply_postgres_ddl"]
+
+[[permission]]
+identifier = "deny-apply-postgres-ddl"
+description = "Denies the apply_postgres_ddl command without any pre-configured scope."
+commands.deny = ["apply_postgres_ddl"]

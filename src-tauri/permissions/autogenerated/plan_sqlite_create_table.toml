@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-sqlite-create-table"
+description = "Enables the plan_sqlite_create_table command without any pre-configured scope."
+commands.allow = ["plan_sqlite_create_table"]
+
+[[permission]]
+identifier = "deny-plan-sqlite-create-table"
+description = "Denies the plan_sqlite_create_table command without any pre-configured scope."
+commands.deny = ["plan_sqlite_create_table"]

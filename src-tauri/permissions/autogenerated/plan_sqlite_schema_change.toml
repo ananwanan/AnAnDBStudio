@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-sqlite-schema-change"
+description = "Enables the plan_sqlite_schema_change command without any pre-configured scope."
+commands.allow = ["plan_sqlite_schema_change"]
+
+[[permission]]
+identifier = "deny-plan-sqlite-schema-change"
+description = "Denies the plan_sqlite_schema_change command without any pre-configured scope."
+commands.deny = ["plan_sqlite_schema_change"]

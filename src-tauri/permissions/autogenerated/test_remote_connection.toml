@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-test-remote-connection"
+description = "Enables the test_remote_connection command without any pre-configured scope."
+commands.allow = ["test_remote_connection"]
+
+[[permission]]
+identifier = "deny-test-remote-connection"
+description = "Denies the test_remote_connection command without any pre-configured scope."
+commands.deny = ["test_remote_connection"]

@@ -1,0 +1,13 @@
+[package]
+name = "anandb-driver-sqlite"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rusqlite = { version = "0.41.1", features = ["backup", "bundled", "hooks", "limits"] }
+serde = { version = "1", features = ["derive"] }
+fallible-iterator = "0.3"
+csv-core = "0.1.13"
+serde_json = { version = "1", features = ["raw_value"] }
+tempfile = '3'

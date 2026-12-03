@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-commit-sqlite-schema-change"
+description = "Enables the commit_sqlite_schema_change command without any pre-configured scope."
+commands.allow = ["commit_sqlite_schema_change"]
+
+[[permission]]
+identifier = "deny-commit-sqlite-schema-change"
+description = "Denies the commit_sqlite_schema_change command without any pre-configured scope."
+commands.deny = ["commit_sqlite_schema_change"]

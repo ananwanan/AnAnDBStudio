@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-remote-connection"
+description = "Enables the close_remote_connection command without any pre-configured scope."
+commands.allow = ["close_remote_connection"]
+
+[[permission]]
+identifier = "deny-close-remote-connection"
+description = "Denies the close_remote_connection command without any pre-configured scope."
+commands.deny = ["close_remote_connection"]

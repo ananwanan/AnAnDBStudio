@@ -1,0 +1,58 @@
+name: Prepare signed release artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing stable version tag on the selected commit, for example v1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify stable tag and version
+        run: node scripts/release/preflight.mjs
+  packages:
+    needs: preflight
+    uses: ./.github/workflows/package-desktop.yml
+    with:
+      signed: true
+    secrets: inherit
+  manifest:
+    needs: packages
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: anandb-packages-*
+          path: signed-packages
+      - name: Assemble stable update manifest
+        run: node scripts/release/make-manifest.mjs signed-packages release-manifest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anandb-release-manifest
+          path: release-manifest/
+          if-no-files-found: error
+          retention-days: 14

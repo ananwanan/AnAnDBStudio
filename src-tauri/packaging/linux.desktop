@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Comment=Cross-platform database workbench
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=Development;Database;
+Keywords=Database;SQL;

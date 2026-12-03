@@ -1,0 +1,16 @@
+[package]
+name = "anandb-driver-pg"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anandb-core = { path = "../anandb-core" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures-util = "0.3"
+native-tls = "0.2"
+postgres-native-tls = "0.5.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "net", "time"] }
+tokio-postgres = "0.7.18"

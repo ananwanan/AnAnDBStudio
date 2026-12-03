@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-sqlite-tool-file"
+description = "Enables the pick_sqlite_tool_file command without any pre-configured scope."
+commands.allow = ["pick_sqlite_tool_file"]
+
+[[permission]]
+identifier = "deny-pick-sqlite-tool-file"
+description = "Denies the pick_sqlite_tool_file command without any pre-configured scope."
+commands.deny = ["pick_sqlite_tool_file"]
