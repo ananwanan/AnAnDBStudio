@@ -1,6 +1,7 @@
 //! Driver contracts shared by remote engines and the desktop adapter.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 
 pub const MAX_SQL_BYTES: usize = 256 * 1024;
@@ -171,7 +172,7 @@ pub trait QueryCancellation: Send + Sync {
     fn cancel(&self) -> Result<(), DatabaseError>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SchemaObjectKind {
     Table,
@@ -219,6 +220,8 @@ pub struct SchemaObject {
     pub columns: Vec<SchemaColumn>,
     pub parent: Option<String>,
     pub foreign_keys: Vec<ForeignKey>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub attributes: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -242,6 +245,14 @@ pub trait DatabaseConnection: Send {
         request: &BrowseRequest,
         sink: &mut dyn QuerySink,
     ) -> Result<(), DatabaseError>;
+    fn definition(
+        &mut self,
+        _namespace: &str,
+        _kind: SchemaObjectKind,
+        _name: &str,
+    ) -> Result<Option<String>, DatabaseError> {
+        Ok(None)
+    }
     fn is_closed(&self) -> bool {
         false
     }
