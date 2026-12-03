@@ -1,3 +1,4 @@
+import { decodeSchemaSyncPreview } from "./schema-sync";
 import { decodeResultInfo, decodeResultPage } from "./browse-protocol";
 import { decodeQueryId, decodeQueryJob } from "./query-protocol";
 import { decodeEditResult } from "./edit-protocol";
@@ -437,6 +438,19 @@ const RESPONSE_DECODERS: {
         value: unknown,
     ) => IpcCommandResult<C>;
 } = {
+    preview_sqlite_schema_sync: (value) => {
+        try { return decodeSchemaSyncPreview(value); } catch {
+            throw new IpcError("INVALID_RESPONSE", "Invalid schema synchronization preview");
+        }
+    },
+    save_workbench_file: (value) => {
+        if (typeof value === "boolean") return value;
+        throw new IpcError("INVALID_RESPONSE", "Invalid file save response");
+    },
+    open_sql_document: (value) => {
+        if (value === null || (typeof value === "string" && utf8ByteLength(value) <= 256 * 1024)) return value;
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQL file response");
+    },
     start_sqlite_query: (value) => decodeQueryResponse(() => decodeQueryId(value)),
     poll_sqlite_query: (value) => decodeQueryResponse(() => decodeQueryJob(value)),
     cancel_sqlite_query: decodeVoid,

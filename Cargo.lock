@@ -48,6 +48,7 @@ name = "anandbstudio"
 version = "0.1.0"
 dependencies = [
  "anandb-driver-sqlite",
+ "base64 0.23.1",
  "rusqlite",
  "serde",
  "serde_json",

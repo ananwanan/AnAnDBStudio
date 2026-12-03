@@ -52,36 +52,34 @@ pub async fn export_sqlite_selection(
         let path = path
             .into_path()
             .map_err(|_| export_error("Choose a local file"))?;
-        save_selection(&path, extension, data.as_bytes())?;
+        save_new_file(&path, extension, data.as_bytes())?;
         Ok(true)
     })
     .await
     .map_err(|_| export_error("Selection export task failed"))?
 }
 
-fn save_selection(path: &Path, extension: &str, data: &[u8]) -> Result<(), AppError> {
+pub(super) fn save_new_file(path: &Path, extension: &str, data: &[u8]) -> Result<(), AppError> {
     if !path
         .extension()
         .and_then(|value| value.to_str())
         .is_some_and(|value| value.eq_ignore_ascii_case(extension))
     {
-        return Err(export_error(
-            "Save the selection with the selected CSV or TSV extension",
-        ));
+        return Err(export_error("Save the file with the selected extension"));
     }
     let directory = path
         .parent()
         .ok_or_else(|| export_error("Choose a local file"))?;
     let mut file = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|_| export_error("Could not create the selection file"))?;
+        .map_err(|_| export_error("Could not create the temporary file"))?;
     file.write_all(data)
         .and_then(|()| file.as_file().sync_all())
-        .map_err(|_| export_error("Could not write the selection file"))?;
+        .map_err(|_| export_error("Could not write the file"))?;
     file.persist_noclobber(path).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
             export_error("The file already exists. Choose a new filename.")
         } else {
-            export_error("Could not save the selection file")
+            export_error("Could not save the file")
         }
     })?;
     Ok(())
@@ -100,15 +98,15 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("selection.csv");
         let data = "9223372036854775807,\"猫,\"\"😀\"\r\nNULL,\"\"";
-        save_selection(&path, "csv", data.as_bytes()).unwrap();
+        save_new_file(&path, "csv", data.as_bytes()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), data.as_bytes());
         assert_eq!(
-            save_selection(&path, "csv", b"replace").unwrap_err().code,
+            save_new_file(&path, "csv", b"replace").unwrap_err().code,
             AppErrorCode::ExportFailed
         );
         assert_eq!(std::fs::read(&path).unwrap(), data.as_bytes());
         let bad = temp.path().join("existing.sqlite");
-        assert!(save_selection(&bad, "csv", b"replace").is_err());
+        assert!(save_new_file(&bad, "csv", b"replace").is_err());
         assert!(!bad.exists());
     }
 }

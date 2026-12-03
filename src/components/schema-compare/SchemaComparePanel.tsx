@@ -1,0 +1,188 @@
+import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { SqliteSchemaSnapshot } from "@/services/ipc-contract";
+import { previewSqliteSchemaSync, type SchemaSyncPreview } from "@/services/schema-sync";
+import { getSqliteSchema } from "@/services/sqlite-schema";
+import { saveWorkbenchFile } from "@/services/workbench-files";
+import { useSqliteWorkspace } from "@/stores/sqlite-workspace";
+import { compareSchemas, sqliteComparison, type CompareObject, type ObjectDifference } from "./compare";
+
+const fieldClass = "max-w-52 rounded border border-input bg-background px-2 py-1 text-xs";
+
+function Definition({ title, object }: { title: string; object: CompareObject | null }) {
+  return <section className="min-w-0 space-y-2">
+    <h3 className="text-xs font-semibold">{title}</h3>
+    {object ? <>
+      <div className="max-h-40 overflow-auto rounded border">
+        {object.columns.length ? <table className="w-full border-collapse text-left text-xs">
+          <thead className="sticky top-0 bg-muted"><tr>
+            <th className="px-2 py-1">列</th><th className="px-2 py-1">类型</th><th className="px-2 py-1">约束和默认值</th>
+          </tr></thead>
+          <tbody>{object.columns.map(column => <tr key={column.name} className="border-t">
+            <td className="px-2 py-1">{column.name}</td><td className="px-2 py-1">{column.typeName || "—"}</td>
+            <td className="whitespace-pre-wrap break-all px-2 py-1">
+              {[column.primaryKeyPosition && `PK ${column.primaryKeyPosition}`, !column.nullable && "NOT NULL", column.defaultSql].filter(Boolean).join(" · ") || "—"}
+            </td>
+          </tr>)}</tbody>
+        </table> : <p className="p-2 text-xs text-muted-foreground">无列定义。</p>}
+      </div>
+      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-muted/40 p-2 text-xs">
+        {object.definition ?? "此对象未提供原始 DDL。"}
+      </pre>
+    </> : <p className="text-xs text-muted-foreground">无此对象。</p>}
+  </section>;
+}
+
+export function SchemaDiffList({ differences }: { differences: readonly ObjectDifference[] }) {
+  if (!differences.length) return <p className="p-3 text-sm text-muted-foreground">结构快照没有差异。</p>;
+  return <div className="divide-y rounded border">
+    {differences.map(difference => {
+      const object = difference.left ?? difference.right;
+      if (!object) return null;
+      const label = !difference.right ? "仅源库" : !difference.left ? "仅目标库" : "已变化";
+      const changed = [...difference.aspects, ...(difference.columns.length ? [`列：${difference.columns.join("、")}`] : [])];
+      return <details className="group p-2" key={difference.id}>
+        <summary className="cursor-pointer text-sm">
+          <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs">{label}</span>
+          <span className="break-all font-medium">{object.namespace}.{object.name}</span>
+          <span className="ml-2 text-xs text-muted-foreground">{object.kind}</span>
+        </summary>
+        <div className="space-y-2 px-2 py-2">
+          {changed.length > 0 && <p className="break-words text-xs text-muted-foreground">{changed.join(" · ")}</p>}
+          <div className="grid gap-3 md:grid-cols-2">
+            <Definition title="源库" object={difference.left} />
+            <Definition title="目标库" object={difference.right} />
+          </div>
+        </div>
+      </details>;
+    })}
+  </div>;
+}
+
+interface Compared {
+  source: SqliteSchemaSnapshot;
+  target: SqliteSchemaSnapshot;
+}
+
+export function SchemaComparePanel() {
+  const { connections, selectedId } = useSqliteWorkspace();
+  const [sourceId, setSourceId] = useState(selectedId ?? "");
+  const [targetId, setTargetId] = useState("");
+  const [includeIndexRemovals, setIncludeIndexRemovals] = useState(false);
+  const [compared, setCompared] = useState<Compared | null>(null);
+  const [preview, setPreview] = useState<SchemaSyncPreview | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const valid = sourceId !== targetId && connections.some(item => item.id === sourceId) &&
+    connections.some(item => item.id === targetId);
+  const differences = useMemo(() => compared ? compareSchemas(sqliteComparison(compared.source), sqliteComparison(compared.target), { sqliteNames: true }) : null, [compared]);
+  const filtered = differences?.filter(difference => {
+    const object = difference.left ?? difference.right;
+    return object && `${object.namespace}.${object.name} ${object.kind}`.toLowerCase().includes(filter.trim().toLowerCase());
+  });
+
+  function reset() {
+    setCompared(null);
+    setPreview(null);
+    setError(null);
+    setStatus(null);
+    setIncludeIndexRemovals(false);
+  }
+
+  async function run(operation: () => Promise<void>) {
+    setPending(true);
+    setError(null);
+    setStatus(null);
+    try {
+      await operation();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "无法读取结构。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const options = connections.map(connection => <option key={connection.id} value={connection.id} title={connection.path}>
+    {connection.path.split(/[/\\]/).pop() || connection.path}
+  </option>);
+  return <section className="flex h-full min-h-0 flex-col bg-background" aria-label="结构比较">
+    <div className="shrink-0 space-y-2 border-b bg-card px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 text-xs">源库
+          <select value={sourceId} disabled={pending} className={fieldClass} onChange={event => {
+            setSourceId(event.target.value);
+            reset();
+          }}><option value="">选择连接</option>{options}</select>
+        </label>
+        <Button size="sm" variant="ghost" disabled={pending || !valid} onClick={() => {
+          setSourceId(targetId);
+          setTargetId(sourceId);
+          reset();
+        }}>交换方向</Button>
+        <label className="flex items-center gap-1 text-xs">目标库
+          <select value={targetId} disabled={pending} className={fieldClass} onChange={event => {
+            setTargetId(event.target.value);
+            reset();
+          }}><option value="">选择连接</option>{options}</select>
+        </label>
+        <Button size="sm" variant="outline" disabled={pending || !valid} onClick={() => void run(async () => {
+          setCompared(null);
+          setPreview(null);
+          const [source, target] = await Promise.all([getSqliteSchema(sourceId), getSqliteSchema(targetId)]);
+          setCompared({ source, target });
+        })}>比较</Button>
+        {differences && <input className={fieldClass} value={filter} type="search" aria-label="筛选差异"
+          placeholder="筛选对象差异" onChange={event => setFilter(event.target.value)} />}
+      </div>
+      {compared && valid && <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 text-xs">
+          <input type="checkbox" checked={includeIndexRemovals} disabled={pending} onChange={event => {
+            setIncludeIndexRemovals(event.target.checked);
+            setPreview(null);
+          }} />预览移除目标库独有的索引
+        </label>
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => {
+          if (includeIndexRemovals && !window.confirm("计划可能删除目标库的索引，改变唯一性约束或查询性能。生成这类语句供审阅？")) return;
+          void run(async () => {
+            setPreview(null);
+            const plan = await previewSqliteSchemaSync(sourceId, targetId, includeIndexRemovals);
+            if (plan.sourceVersion !== compared.source.schemaVersion || plan.targetVersion !== compared.target.schemaVersion) {
+              throw new Error("数据库结构已变更，请重新比较。");
+            }
+            setPreview(plan);
+          });
+        }}>生成 SQL 预览</Button>
+      </div>}
+      {pending && <p role="status" className="text-xs text-muted-foreground">正在处理…</p>}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {status && <p role="status" className="text-xs text-muted-foreground">{status}</p>}
+    </div>
+    <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+      {!compared && !pending && <p className="text-sm text-muted-foreground">选择两个 SQLite 连接以比较 main schema。</p>}
+      {preview && <section aria-label="同步 SQL 预览" className="space-y-2 rounded border p-3">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-medium">同步 SQL 预览</h3>
+          {preview.destructive && <span className="text-xs text-destructive">包含删除索引语句</span>}
+          <Button size="sm" variant="outline" disabled={pending || !preview.sql} onClick={() => {
+            if (preview.destructive && !window.confirm("导出的 SQL 包含删除索引语句。确认保存供审阅？")) return;
+            void run(async () => {
+              if (await saveWorkbenchFile("sql", preview.sql)) setStatus("已保存 SQL。");
+            });
+          }}>保存 SQL</Button>
+        </div>
+        <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 text-xs">
+          {preview.sql || "没有可自动生成的语句。"}
+        </pre>
+        {preview.needsReview.length > 0 && <details>
+          <summary className="cursor-pointer text-xs">需要人工审阅（{preview.needsReview.length}）</summary>
+          <ul className="max-h-40 list-disc overflow-auto pl-4 text-xs text-muted-foreground">
+            {preview.needsReview.map((item, index) => <li key={index} className="break-words">{item}</li>)}
+          </ul>
+        </details>}
+      </section>}
+      {filtered && <SchemaDiffList differences={filtered} />}
+    </div>
+  </section>;
+}
