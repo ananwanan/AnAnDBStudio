@@ -369,3 +369,41 @@ fn ddl_preview_checks_definition_and_keeps_sql_editor_transaction_independent() 
         .unwrap();
     query(&mut connection, &format!("DROP TABLE `{note_table}`"));
 }
+
+#[test]
+#[ignore = "requires an authorized MySQL or MariaDB fixture"]
+fn reconstructs_ordinary_mysql_table_from_show_create() {
+    let (mut connection, namespace) = fixture();
+    let source = format!("anandb_sync_{}", std::process::id());
+    query(
+        &mut connection,
+        &format!(
+            "CREATE TABLE `{source}` (
+        id BIGINT UNSIGNED PRIMARY KEY, name VARCHAR(32) DEFAULT 'a;b'
+    ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4"
+        ),
+    );
+    let definition = connection
+        .definition(&namespace, SchemaObjectKind::Table, &source)
+        .unwrap()
+        .unwrap();
+    let sql =
+        anandb_driver_mysql::schema_sync::create_table_preview(&namespace, &source, &definition)
+            .unwrap();
+    query(&mut connection, &format!("DROP TABLE `{source}`"));
+    query(&mut connection, &sql);
+    let source_object = connection
+        .schema()
+        .unwrap()
+        .objects
+        .into_iter()
+        .find(|table| {
+            table.namespace == namespace
+                && table.name == source
+                && table.kind == SchemaObjectKind::Table
+        })
+        .unwrap();
+    assert_eq!(source_object.columns[0].primary_key_position, Some(1));
+    assert_eq!(source_object.attributes["engine"], "InnoDB");
+    query(&mut connection, &format!("DROP TABLE `{source}`"));
+}

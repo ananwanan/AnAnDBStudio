@@ -37,6 +37,7 @@ fn main() {
             "list_remote_connections",
             "close_remote_connection",
             "get_remote_schema",
+            "preview_remote_schema_sync",
             "get_remote_definition",
             "start_remote_query",
             "poll_remote_query",

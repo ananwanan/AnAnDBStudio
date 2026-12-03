@@ -69,6 +69,7 @@ pub fn run() {
             commands::remote::list_remote_connections,
             commands::remote::close_remote_connection,
             commands::remote::get_remote_schema,
+            commands::remote_schema_sync::preview_remote_schema_sync,
             commands::remote::get_remote_definition,
             commands::remote::start_remote_query,
             commands::remote::poll_remote_query,

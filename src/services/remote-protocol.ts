@@ -105,6 +105,19 @@ export interface RemoteBrowseRequest {
 }
 
 export type RemoteExportFormat = "csv" | "tsv" | "json" | "jsonLines";
+export interface RemoteSchemaSyncRequest {
+  sourceId: string;
+  targetId: string;
+  sourceNamespace: string;
+  targetNamespace: string;
+  objectName: string;
+}
+
+export interface RemoteSchemaSyncPreview {
+  sql: string;
+  transactional: boolean;
+  warnings: string[];
+}
 
 export interface RemoteCommands {
   export_remote_result: {
@@ -115,6 +128,7 @@ export interface RemoteCommands {
   test_remote_connection: { args: { request: RemoteConnectionRequest; ssh?: SshRequest }; result: RemoteConnection };
   list_remote_connections: { args: undefined; result: RemoteConnection[] };
   close_remote_connection: { args: { id: string }; result: void };
+  preview_remote_schema_sync: { args: { request: RemoteSchemaSyncRequest }; result: RemoteSchemaSyncPreview };
   get_remote_schema: { args: { id: string }; result: RemoteSchemaSnapshot };
   get_remote_definition: { args: { id: string; namespace: string; kind: RemoteSchemaKind; name: string }; result: string | null };
   start_remote_query: { args: { id: string; request: RemoteQueryRequest }; result: string };
@@ -204,4 +218,12 @@ export function decodeRemoteJob(raw: unknown): RemoteJobStatus {
   if (error !== null && (!isRecord(error) || !text(error.kind) || !text(error.message) ||
     !optionalText(error.sqlState) || !optionalUint(error.position))) invalid();
   return raw as unknown as RemoteJobStatus;
+}
+
+
+export function decodeRemoteSchemaSyncPreview(value: unknown): RemoteSchemaSyncPreview {
+  if (!isRecord(value) || typeof value.sql !== "string" || new TextEncoder().encode(value.sql).length > 256 * 1024 ||
+    typeof value.transactional !== "boolean" || !Array.isArray(value.warnings) || value.warnings.length > 16 ||
+    !value.warnings.every(item => typeof item === "string" && item.length <= 512)) invalid();
+  return { sql: value.sql, transactional: value.transactional, warnings: value.warnings };
 }

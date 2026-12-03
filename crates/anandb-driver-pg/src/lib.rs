@@ -3,6 +3,7 @@
 pub mod ddl;
 pub mod edit;
 mod schema;
+pub mod schema_sync;
 mod values;
 
 use std::future::Future;
@@ -161,11 +162,18 @@ impl DatabaseConnection for PostgresConnection {
         kind: SchemaObjectKind,
         name: &str,
     ) -> Result<Option<String>, DatabaseError> {
-        if kind != SchemaObjectKind::Table {
-            return Ok(None);
+        match kind {
+            SchemaObjectKind::Table => self
+                .with_isolated_session(async |client| {
+                    edit::table_token(client, namespace, name).await
+                })
+                .map(Some),
+            SchemaObjectKind::View => self.with_deadline(
+                30_000,
+                schema_sync::portable_view_definition(&self.client, namespace, name),
+            ),
+            _ => Ok(None),
         }
-        self.with_isolated_session(async |client| edit::table_token(client, namespace, name).await)
-            .map(Some)
     }
 
     fn browse(

@@ -332,3 +332,57 @@ fn live_reviewed_postgresql_ddl_rejects_stale_and_multi_statement_plans() {
     let current = db.plan_ddl(&drop_schema).unwrap();
     db.apply_ddl(&drop_schema, &current, true).unwrap();
 }
+
+#[test]
+fn live_reconstructs_view_from_vendor_definition_only_on_a_known_search_path() {
+    let Some((config, password)) = config() else {
+        eprintln!("PostgreSQL integration skipped: fixture environment absent");
+        return;
+    };
+    let mut connection = PostgresConnection::open(&config, password.as_deref(), None).unwrap();
+    let namespace = format!("m9_sync_{}", std::process::id());
+    run(
+        &mut connection,
+        format!(
+            "CREATE SCHEMA {namespace}; SET search_path TO pg_catalog,{namespace};
+         CREATE TABLE t(x INTEGER);
+         INSERT INTO t(x) VALUES (7);
+         CREATE VIEW v AS SELECT x AS \"select\" FROM t;
+         CREATE VIEW barrier WITH (security_barrier=true) AS SELECT x FROM t;"
+        ),
+        true,
+    )
+    .unwrap();
+    let body = connection
+        .definition(&namespace, SchemaObjectKind::View, "v")
+        .unwrap()
+        .unwrap();
+    assert!(
+        connection
+            .definition(&namespace, SchemaObjectKind::View, "barrier")
+            .unwrap()
+            .is_none()
+    );
+    let sql = anandb_driver_pg::schema_sync::create_view_preview(
+        &namespace,
+        "copied_view",
+        &["select".to_owned()],
+        &body,
+    )
+    .unwrap();
+    run(&mut connection, sql, true).unwrap();
+    let rows = run(
+        &mut connection,
+        format!("SELECT * FROM {namespace}.copied_view"),
+        false,
+    )
+    .unwrap()
+    .frames;
+    assert_eq!(rows[0].1, vec![vec![DatabaseValue::Integer("7".into())]]);
+    run(
+        &mut connection,
+        format!("SET search_path TO public; DROP SCHEMA {namespace} CASCADE;"),
+        true,
+    )
+    .unwrap();
+}

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { previewRemoteSchemaSync, type RemoteSchemaSyncPreview } from "@/services/remote-database";
 import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { previewSqliteSchemaSync, type SchemaSyncPreview } from "@/services/schema-sync";
 import { getSqliteSchema } from "@/services/sqlite-schema";
@@ -83,6 +84,8 @@ export function SchemaComparePanel({ remoteSources = EMPTY_REMOTE }: { remoteSou
   const [includeIndexRemovals, setIncludeIndexRemovals] = useState(false);
   const [compared, setCompared] = useState<Compared | null>(null);
   const [preview, setPreview] = useState<SchemaSyncPreview | null>(null);
+  const [remotePreview, setRemotePreview] = useState<RemoteSchemaSyncPreview | null>(null);
+  const [previewObject, setPreviewObject] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -109,11 +112,19 @@ export function SchemaComparePanel({ remoteSources = EMPTY_REMOTE }: { remoteSou
     return object && `${object.namespace}.${object.name} ${object.kind}`.toLowerCase().includes(filter.trim().toLowerCase());
   });
 
+  const expectedKind = sourceRemote?.dialect === "postgresql" ? "view" : "table";
+  const remoteCandidates = differences?.flatMap(difference =>
+    difference.left && !difference.right && difference.left.kind === expectedKind ? [difference.left] : []) ?? [];
+  const previewNamespaceSupported = Boolean(sourceNamespace && targetNamespace) &&
+    (sourceRemote?.dialect !== "postgresql" || sourceNamespace === targetNamespace);
+
   function reset() {
     setSourceNamespace("");
     setTargetNamespace("");
     setCompared(null);
     setPreview(null);
+    setRemotePreview(null);
+    setPreviewObject("");
     setError(null);
     setStatus(null);
     setIncludeIndexRemovals(false);
@@ -161,11 +172,17 @@ export function SchemaComparePanel({ remoteSources = EMPTY_REMOTE }: { remoteSou
         <Button size="sm" variant="outline" disabled={pending || !valid} onClick={() => void run(async () => {
           setCompared(null);
           setPreview(null);
+          setRemotePreview(null);
+          setPreviewObject("");
           if (sourceRemote && targetRemote) {
             const sourcePromise = sourceRemote.load();
             const [source, target] = await Promise.all([
               sourcePromise, sourceId === targetId ? sourcePromise : targetRemote.load(),
             ]);
+            if (sourceId !== targetId && source.namespaces.length === 1 && target.namespaces.length === 1) {
+              setSourceNamespace(source.namespaces[0]);
+              setTargetNamespace(target.namespaces[0]);
+            }
             setCompared({
               source: { snapshot: source, namespaces: source.namespaces },
               target: { snapshot: target, namespaces: target.namespaces },
@@ -183,17 +200,41 @@ export function SchemaComparePanel({ remoteSources = EMPTY_REMOTE }: { remoteSou
       </div>
       {compared && sameRemote && <div className="flex flex-wrap gap-2">
         <label className="flex items-center gap-1 text-xs">源 Schema
-          <select className={fieldClass} value={sourceNamespace} onChange={event => setSourceNamespace(event.target.value)}>
+          <select className={fieldClass} value={sourceNamespace} disabled={pending} onChange={event => {
+            setSourceNamespace(event.target.value);
+            setPreviewObject("");
+            setRemotePreview(null);
+          }}>
             <option value="">{comparingOneRemote ? "请选择" : "全部"}</option>
             {compared.source.namespaces.map(namespace => <option key={namespace}>{namespace}</option>)}
           </select>
         </label>
         <label className="flex items-center gap-1 text-xs">目标 Schema
-          <select className={fieldClass} value={targetNamespace} onChange={event => setTargetNamespace(event.target.value)}>
+          <select className={fieldClass} value={targetNamespace} disabled={pending} onChange={event => {
+            setTargetNamespace(event.target.value);
+            setPreviewObject("");
+            setRemotePreview(null);
+          }}>
             <option value="">{comparingOneRemote ? "请选择" : "全部"}</option>
             {compared.target.namespaces.map(namespace => <option key={namespace}>{namespace}</option>)}
           </select>
         </label>
+      </div>}
+      {compared && sameRemote && previewNamespaceSupported && <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 text-xs">
+          {expectedKind === "view" ? "预览缺失视图" : "预览缺失表"}
+          <select className={fieldClass} value={previewObject} disabled={pending} onChange={event => {
+            setPreviewObject(event.target.value);
+            setRemotePreview(null);
+          }}>
+            <option value="">选择对象</option>
+            {remoteCandidates.map(object => <option key={object.name}>{object.name}</option>)}
+          </select>
+        </label>
+        <Button size="sm" variant="outline" disabled={pending || !previewObject} onClick={() => void run(async () => {
+          setRemotePreview(null);
+          setRemotePreview(await previewRemoteSchemaSync({ sourceId, targetId, sourceNamespace, targetNamespace, objectName: previewObject }));
+        })}>生成 SQL 预览</Button>
       </div>}
       {compared && valid && isLocal && <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1 text-xs">
@@ -220,6 +261,21 @@ export function SchemaComparePanel({ remoteSources = EMPTY_REMOTE }: { remoteSou
     </div>
     <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {!compared && !pending && <p className="text-sm text-muted-foreground">选择两个同类型的连接，或比较同一个远程连接的两个 Schema。</p>}
+      {remotePreview && <section aria-label="远程同步 SQL 预览" className="space-y-2 rounded border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">同步 SQL 预览</h3>
+          <span className={`text-xs ${remotePreview.transactional ? "text-muted-foreground" : "text-destructive"}`}>
+            {remotePreview.transactional ? "事务化 DDL" : "DDL 隐式提交"}
+          </span>
+          <Button size="sm" variant="outline" disabled={pending} onClick={() => void run(async () => {
+            if (await saveWorkbenchFile("sql", remotePreview.sql)) setStatus("已保存 SQL。");
+          })}>保存 SQL</Button>
+        </div>
+        <ul className="list-disc pl-4 text-xs text-muted-foreground">
+          {remotePreview.warnings.map(warning => <li key={warning}>{warning}</li>)}
+        </ul>
+        <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 text-xs">{remotePreview.sql}</pre>
+      </section>}
       {preview && <section aria-label="同步 SQL 预览" className="space-y-2 rounded border p-3">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-medium">同步 SQL 预览</h3>

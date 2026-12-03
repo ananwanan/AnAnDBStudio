@@ -3,7 +3,7 @@ import { decodeMySqlDdlPlan, decodeMySqlEditSummary } from "./mysql-mutation-pro
 import { decodePostgresEditSummary, decodePostgresPlan } from "./postgres-mutation-protocol";
 import {
     decodeRemoteConnection, decodeRemoteDefinition, decodeRemoteJob, decodeRemotePage,
-    decodeRemoteSchema, decodeRemoteTablePage,
+    decodeRemoteSchema, decodeRemoteSchemaSyncPreview, decodeRemoteTablePage,
 } from "./remote-protocol";
 import { decodeSchemaSyncPreview } from "./schema-sync";
 import { decodeResultInfo, decodeResultPage } from "./browse-protocol";
@@ -534,6 +534,7 @@ const RESPONSE_DECODERS: {
         return value.map(decodeRemoteConnection);
     }),
     close_remote_connection: decodeVoid,
+    preview_remote_schema_sync: value => decodeQueryResponse(() => decodeRemoteSchemaSyncPreview(value)),
     get_remote_schema: value => decodeQueryResponse(() => decodeRemoteSchema(value)),
     get_remote_definition: value => decodeQueryResponse(() => decodeRemoteDefinition(value)),
     start_remote_query: value => decodeQueryResponse(() => decodeQueryId(value)),

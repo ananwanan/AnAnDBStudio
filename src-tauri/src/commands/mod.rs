@@ -4,6 +4,7 @@ pub mod export;
 pub mod mysql;
 pub mod postgres;
 pub mod remote;
+pub mod remote_schema_sync;
 pub mod schema_compare;
 pub mod tools;
 pub mod updates;

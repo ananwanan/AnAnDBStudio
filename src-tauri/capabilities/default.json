@@ -43,6 +43,7 @@
     "allow-list-remote-connections",
     "allow-close-remote-connection",
     "allow-get-remote-schema",
+    "allow-preview-remote-schema-sync",
     "allow-get-remote-definition",
     "allow-start-remote-query",
     "allow-poll-remote-query",

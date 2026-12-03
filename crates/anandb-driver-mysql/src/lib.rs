@@ -3,6 +3,7 @@
 pub mod ddl;
 pub mod edit;
 mod schema;
+pub mod schema_sync;
 mod values;
 
 use anandb_core::{

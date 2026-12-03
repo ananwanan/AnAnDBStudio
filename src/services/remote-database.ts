@@ -1,5 +1,5 @@
 import { invokeIpc } from "./ipc";
-import type { RemoteBrowseRequest, RemoteConnectionRequest, RemoteQueryRequest, RemoteSchemaObject } from "./remote-protocol";
+import type { RemoteBrowseRequest, RemoteConnectionRequest, RemoteQueryRequest, RemoteSchemaObject, RemoteSchemaSyncRequest } from "./remote-protocol";
 
 import type { SshRequest } from "./ssh-connections";
 
@@ -11,6 +11,7 @@ export const testRemoteConnection = (request: RemoteConnectionRequest, ssh?: Ssh
   invokeIpc("test_remote_connection", ssh ? { request, ssh } : { request });
 export const listRemoteConnections = () => invokeIpc("list_remote_connections");
 export const closeRemoteConnection = (id: string) => invokeIpc("close_remote_connection", { id });
+export const previewRemoteSchemaSync = (request: RemoteSchemaSyncRequest) => invokeIpc("preview_remote_schema_sync", { request });
 export const getRemoteSchema = (id: string) => invokeIpc("get_remote_schema", { id });
 export const getRemoteDefinition = (id: string, object: RemoteSchemaObject) =>
   invokeIpc("get_remote_definition", { id, namespace: object.namespace, kind: object.kind, name: object.name });
