@@ -15,6 +15,7 @@ interface Props {
   object: RemoteSchemaObject;
   rows: RemoteValue[][];
   offset: number;
+  blocked?: boolean;
   columnType: (column: RemoteSchemaColumn) => WritableType | undefined;
   saveChanges: (connection: string, request: MySqlEditRequest) => Promise<MySqlEditSummary>;
   onCommitted: () => void;
@@ -50,7 +51,7 @@ function encodeValue(value: string, type: WritableType): RemoteValue {
   return { type, value };
 }
 
-export function RemoteRowEditor({ panelId, connection, object, rows, offset, columnType, saveChanges, onCommitted }: Props) {
+export function RemoteRowEditor({ panelId, connection, object, rows, offset, blocked, columnType, saveChanges, onCommitted }: Props) {
   const [definition, setDefinition] = useState<string>();
   const [form, setForm] = useState<{ operation: Operation; original: RemoteValue[]; fields: Field[] }>();
   const [rowIndex, setRowIndex] = useState(0);
@@ -78,7 +79,7 @@ export function RemoteRowEditor({ panelId, connection, object, rows, offset, col
 
   async function openOperation(operation: Operation) {
     const original = operation === "insert" ? [] : rows[rowIndex];
-    if (!original || busy || form) return;
+    if (!original || busy || form || blocked) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -104,7 +105,7 @@ export function RemoteRowEditor({ panelId, connection, object, rows, offset, col
 
   function stage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form || form.operation === "delete") return;
+    if (blocked || !form || form.operation === "delete") return;
     try {
       const entries = form.fields.flatMap((field, index): [string, RemoteValue][] => {
         if (field.mode === "omit") return [];
@@ -127,7 +128,7 @@ export function RemoteRowEditor({ panelId, connection, object, rows, offset, col
   }
 
   async function commit() {
-    if (!definition || !changes.length || busy || form) return;
+    if (!definition || !changes.length || busy || form || blocked) return;
     const deletes = changes.filter(change => change.kind === "delete").length;
     if (deletes && !window.confirm(`将删除 ${deletes} 行。确认提交？`)) return;
     setBusy(true);
@@ -152,6 +153,7 @@ export function RemoteRowEditor({ panelId, connection, object, rows, offset, col
   }
 
   return <section aria-label="行修改" className="max-h-[45vh] shrink-0 space-y-2 overflow-auto border-y p-2">
+    {blocked && <p role="status">当前表结构已变更或连接不可用。未提交的修改已保留，请核对后关闭并重新打开表。</p>}
     <div className="flex flex-wrap items-end gap-2">
       <label>当前页行号 <select className={controls} value={rowIndex} onChange={event => setRowIndex(Number(event.target.value))}
         disabled={busy || !!form || rows.length === 0}>
@@ -159,10 +161,10 @@ export function RemoteRowEditor({ panelId, connection, object, rows, offset, col
       </select></label>
       {(["insert", "update", "delete"] as const).map(operation =>
         <Button key={operation} type="button" size="xs" variant="outline"
-          disabled={busy || !!form || changes.length >= 64 || (operation !== "insert" && !rows[rowIndex])}
+          disabled={busy || blocked || !!form || changes.length >= 64 || (operation !== "insert" && !rows[rowIndex])}
           onClick={() => void openOperation(operation)}>{labels[operation]}</Button>,
       )}
-      {!!changes.length && <Button type="button" size="xs" disabled={busy || !!form} onClick={() => void commit()}>
+      {!!changes.length && <Button type="button" size="xs" disabled={busy || blocked || !!form} onClick={() => void commit()}>
         提交 {changes.length} 项
       </Button>}
       {dirty && <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => {
@@ -193,7 +195,7 @@ export function RemoteRowEditor({ panelId, connection, object, rows, offset, col
         })}
       </div>
       <div className="flex gap-2">
-        <Button type="submit" size="xs">暂存{labels[form.operation]}</Button>
+        <Button type="submit" size="xs" disabled={blocked}>暂存{labels[form.operation]}</Button>
         <Button type="button" size="xs" variant="outline" onClick={() => setForm(undefined)}>取消</Button>
       </div>
     </form>}

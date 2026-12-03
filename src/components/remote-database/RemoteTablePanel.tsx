@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Button } from "@/components/ui/button";
 import { browseRemoteTable, type RemoteBrowseRequest, type RemoteSchemaObject, type RemoteTablePage } from "@/services/remote-database";
-import { useRemoteConnections } from "@/stores/remote-workspace";
+import { subscribeRemoteSchemaChanged, useRemoteConnections } from "@/stores/remote-workspace";
+import { editPostgresTable } from "@/services/postgres-mutations";
+import { postgresWritableType } from "@/services/postgres-mutation-protocol";
 import { editMySqlTable } from "@/services/mysql-mutations";
 import { RemoteRowEditor, mysqlWritableType } from "./RemoteRowEditor";
 import { RemoteGrid } from "./RemoteGrid";
@@ -25,10 +27,17 @@ export function RemoteTablePanel({ params, api }: IDockviewPanelProps<RemoteTabl
   const [isNull, setIsNull] = useState(false);
   const [request, setRequest] = useState<Pick<RemoteBrowseRequest, "sort" | "filter">>({ sort: null, filter: null });
   const [revision, setRevision] = useState(0);
+  const [schemaChanged, setSchemaChanged] = useState(false);
   const [pending, setPending] = useState(false);
   const [data, setData] = useState<RemoteTablePage>();
   const [error, setError] = useState("");
   const offset = history[history.length - 1] ?? 0;
+
+  useEffect(() => subscribeRemoteSchemaChanged(connectionId => {
+    if (id !== connectionId) return;
+    setSchemaChanged(true);
+    setRevision(previous => previous + 1);
+  }), [id]);
 
   useEffect(() => {
     if (!id || namespace === undefined || table === undefined || !connection?.connected) return;
@@ -47,11 +56,13 @@ export function RemoteTablePanel({ params, api }: IDockviewPanelProps<RemoteTabl
 
   if (!connection) return <p className="p-4">数据库连接已关闭。</p>;
   const rows = data?.result.rows.slice(0, PAGE) ?? [];
-  const editable = connection.connected && connection.info.capabilities.editableRows &&
-    connection.info.dialect !== "postgresql" && object?.kind === "table" && object.attributes?.engine === "InnoDB" &&
-    object.columns.some(column => column.primaryKeyPosition !== null) &&
-    (!data || (object.columns.length === data.columns.length &&
-      data.columns.every((column, index) => column.name === object.columns[index].name)));
+  const postgres = connection.info.dialect === "postgresql";
+  const editable = connection.info.capabilities.editableRows &&
+    object?.kind === "table" && (postgres || object.attributes?.engine === "InnoDB") &&
+    object.columns.some(column => column.primaryKeyPosition !== null);
+  const columnsChanged = !!data && !!object && (data.columns.length !== object.columns.length ||
+    data.columns.some((column, index) => column.name !== object.columns[index]?.name));
+  const editingUnavailable = !connection.connected || schemaChanged || columnsChanged;
   const hasMore = data && (data.result.rows.length > PAGE || data.result.nextOffset !== null);
 
   return <section className="flex h-full min-h-0 flex-col text-sm" aria-label="远程表数据">
@@ -85,7 +96,9 @@ export function RemoteTablePanel({ params, api }: IDockviewPanelProps<RemoteTabl
     {id && object && editable && <details className="shrink-0 border-y px-2 py-1">
       <summary className="cursor-pointer">编辑数据</summary>
       <RemoteRowEditor panelId={api.id} connection={id} object={object} rows={pending ? [] : rows} offset={offset}
-        saveChanges={editMySqlTable} columnType={mysqlWritableType} onCommitted={() => setRevision(previous => previous + 1)} />
+        blocked={editingUnavailable}
+        saveChanges={postgres ? editPostgresTable : editMySqlTable}
+        columnType={postgres ? postgresWritableType : mysqlWritableType} onCommitted={() => setRevision(previous => previous + 1)} />
     </details>}
     {pending && <p role="status" className="p-2">读取中…</p>}
     {error && <p role="alert" className="p-2 text-destructive">{error}</p>}
