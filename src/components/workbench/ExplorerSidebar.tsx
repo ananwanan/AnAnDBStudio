@@ -3,6 +3,8 @@ import {
   ChevronRight, Database, FolderTree, KeyRound, LoaderCircle,
   LockKeyhole, LockKeyholeOpen, Plus, RefreshCw, Table2, Trash2,
 } from "lucide-react";
+import { RemoteExplorer } from "@/components/remote-database/RemoteExplorer";
+import type { RemoteSchemaObject } from "@/services/remote-database";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import type { SqliteSchemaObject, SqliteSchemaObjectKind } from "@/services/ipc-contract";
@@ -106,13 +108,15 @@ function SchemaObjectNode({ object, onBrowse, onDesign }: {
 
 interface ExplorerSidebarProps {
   onNewConnection: () => void;
+  onOpenRemoteQuery?: (id: string) => void;
+  onOpenRemoteTable?: (id: string, object: RemoteSchemaObject) => void;
   onCreateTable?: (id: string) => void;
   onDesignObject?: (id: string, kind: SqliteSchemaObjectKind, name?: string) => void;
   onOpenTools?: (id: string) => void;
   onOpenTable?: (connectionId: string, schema: "main", table: string) => void;
 }
 
-export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onDesignObject, onOpenTools }: ExplorerSidebarProps) {
+export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onDesignObject, onOpenTools, onOpenRemoteQuery, onOpenRemoteTable }: ExplorerSidebarProps) {
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -185,6 +189,8 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
             </div>
           ))}
         </div>
+        {onOpenRemoteQuery && onOpenRemoteTable &&
+          <RemoteExplorer openQuery={onOpenRemoteQuery} openTable={onOpenRemoteTable} />}
         {selected && (
           <div className="mt-3" key={selected.id}>
             {onCreateTable && !selected.readOnly && (

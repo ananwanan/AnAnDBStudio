@@ -41,7 +41,7 @@ export function saveLayout(api: DockApi): void {
     try {
         const layout = api.toJSON();
         for (const panel of Object.values(layout.panels ?? {})) {
-            if (panel.contentComponent === "data-result" || panel.contentComponent === "create-table" || panel.contentComponent === "schema-designer" || panel.contentComponent === "sqlite-tools") {
+            if (["data-result", "create-table", "schema-designer", "sqlite-tools", "remote-query", "remote-table"].includes(panel.contentComponent ?? "")) {
                 // Preserve the layout shape without saving session or database metadata.
                 delete panel.params;
                 delete panel.title;

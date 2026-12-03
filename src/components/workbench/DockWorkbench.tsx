@@ -18,6 +18,8 @@ import { openSqliteSchemaDesigner, SchemaDesignerPanel } from "@/components/sche
 import { SqliteToolsPanel } from "@/components/sqlite-tools/SqliteToolsPanel";
 import { openSqliteTools } from "@/components/sqlite-tools/open-tools";
 import { CreateTablePanel } from "@/components/schema-designer/CreateTablePanel";
+import { RemoteQueryPanel } from "@/components/remote-database/RemoteQueryPanel";
+import { RemoteTablePanel } from "@/components/remote-database/RemoteTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
 import { reconcileSqlTabs } from "@/lib/sql-tabs";
 import { useTheme } from "@/components/theme-provider";
@@ -61,6 +63,22 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
         else if (kind !== "table") openSqliteSchemaDesigner(containerApi, connectionId, { kind });
       }}
       onOpenTools={connectionId => openSqliteTools(containerApi, connectionId)}
+      onOpenRemoteQuery={connectionId => containerApi.addPanel({
+        id: `remote-query-${crypto.randomUUID()}`, component: "remote-query", title: "远程 SQL",
+        params: { connectionId }, renderer: "always",
+        position: { referencePanel: "explorer", direction: "right" },
+      })}
+      onOpenRemoteTable={(connectionId, object) => {
+        const existing = containerApi.panels.find(panel => panel.id.startsWith("remote-table-") &&
+          panel.params?.connectionId === connectionId && panel.params.namespace === object.namespace &&
+          panel.params.table === object.name);
+        if (existing) existing.api.setActive();
+        else containerApi.addPanel({
+          id: `remote-table-${crypto.randomUUID()}`, component: "remote-table", title: object.name,
+          params: { connectionId, namespace: object.namespace, table: object.name },
+          position: { referencePanel: "explorer", direction: "right" },
+        });
+      }}
       onCreateTable={connectionId => {
         const id = `schema-create-${connectionId}`;
         const existing = containerApi.getPanel(id);
@@ -79,6 +97,8 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     "sqlite-tools": SqliteToolsPanel,
     "create-table": CreateTablePanel,
     "schema-designer": SchemaDesignerPanel,
+    "remote-query": RemoteQueryPanel,
+    "remote-table": RemoteTablePanel,
   }), [onNewConnection]);
   const [api, setApi] = useState<DockApi | null>(null);
 
@@ -88,7 +108,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     reconcileSqlTabs(instance);
     removeRestoredDataTabs(instance);
     for (const panel of [...instance.panels]) {
-      if (panel.id.startsWith("schema-create-") || panel.id.startsWith("schema-design-") || panel.id.startsWith("sqlite-tools-")) instance.removePanel(panel);
+      if (/^(schema-create-|schema-design-|sqlite-tools-|remote-query-|remote-table-)/.test(panel.id)) instance.removePanel(panel);
     }
     setApi(instance);
     onApiReady(instance);

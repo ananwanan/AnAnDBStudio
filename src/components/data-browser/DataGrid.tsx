@@ -6,7 +6,7 @@ import {
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import { Button } from "@/components/ui/button";
-import type { BrowseCell, BrowseRow, ResultInfo } from "@/services/browse-protocol";
+import type { BrowseCell, BrowseRow, ResultInfo, ResultPage } from "@/services/browse-protocol";
 import { MAX_CHANGES, type WriteValue } from "@/services/edit-protocol";
 import { IpcError } from "@/services/ipc";
 import { exportSelection, readResultPage } from "@/services/sqlite-results";
@@ -54,11 +54,12 @@ interface DataGridProps {
   pageSize: number;
   baseOffset?: number;
   onCancel: () => void;
+  loadPage?: (offset: number, limit: number, signal: AbortSignal) => Promise<ResultPage>;
   controls?: ReactNode;
   edits?: TableEdits;
 }
 
-export function DataGrid({ connectionId, info, pageSize, baseOffset = 0, onCancel, controls, edits }: DataGridProps) {
+export function DataGrid({ connectionId, info, pageSize, baseOffset = 0, onCancel, loadPage, controls, edits }: DataGridProps) {
   const [api, setApi] = useState<GridApi<BrowseRow> | null>(null);
   const [pending, setPending] = useState(0);
   const [total, setTotal] = useState(info.rowCount);
@@ -166,7 +167,8 @@ export function DataGrid({ connectionId, info, pageSize, baseOffset = 0, onCance
     if (!api) return;
     const source = createResultDatasource(
       async (offset, limit, signal) => {
-        const page = await readResultPage(connectionId, info, baseOffset + offset, limit, signal);
+        const page = loadPage ? await loadPage(offset, limit, signal)
+          : await readResultPage(connectionId, info, baseOffset + offset, limit, signal);
         page.rowIds?.forEach((id, index) => rowIds.set(page.rows[index], id));
         return page;
       },
@@ -189,7 +191,7 @@ export function DataGrid({ connectionId, info, pageSize, baseOffset = 0, onCance
     );
     api.setGridOption("datasource", source);
     return () => source.destroy?.();
-  }, [api, connectionId, info, baseOffset, rowIds]);
+  }, [api, connectionId, info, baseOffset, rowIds, loadPage]);
 
   function choose(point: Point, extend: boolean) {
     selection.current = { start: extend && selection.current ? selection.current.start : point, end: point };

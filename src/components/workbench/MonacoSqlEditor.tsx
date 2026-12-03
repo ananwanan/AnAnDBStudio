@@ -13,6 +13,7 @@ host.MonacoEnvironment ??= { getWorker: () => new EditorWorker() };
 
 interface MonacoSqlEditorProps {
   id: string;
+  language?: string;
   value: string;
   onChange: (value: string) => void;
   onRun?: (sql: string, offset: number) => void;
@@ -20,7 +21,7 @@ interface MonacoSqlEditorProps {
   error?: { offset: number; message: string } | null;
 }
 
-export function MonacoSqlEditor({ id, value, onChange, onRun, onSelection, error }: MonacoSqlEditorProps) {
+export function MonacoSqlEditor({ id, language = "sql", value, onChange, onRun, onSelection, error }: MonacoSqlEditorProps) {
   const container = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const model = useRef<monaco.editor.ITextModel | null>(null);
@@ -80,6 +81,10 @@ export function MonacoSqlEditor({ id, value, onChange, onRun, onSelection, error
     // A Dockview panel has a stable document id for its whole lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useEffect(() => {
+    if (model.current) monaco.editor.setModelLanguage(model.current, language);
+  }, [id, language]);
 
   useEffect(() => {
     if (model.current && model.current.getValue() !== value) {
