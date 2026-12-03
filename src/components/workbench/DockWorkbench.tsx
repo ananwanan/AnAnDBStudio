@@ -24,7 +24,7 @@ import { MySqlDesigner } from "@/components/mysql/MySqlDesigner";
 import { RemoteTablePanel } from "@/components/remote-database/RemoteTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
 import { ErDiagramPanel } from "@/components/er-diagram/ErDiagramPanel";
-import { getRemoteSchema } from "@/services/remote-database";
+import { getRemoteSchema, type RemoteSchemaObject } from "@/services/remote-database";
 import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { notifyRemoteSchemaChanged, useRemoteConnections } from "@/stores/remote-workspace";
 import { SchemaComparePanel } from "@/components/schema-compare/SchemaComparePanel";
@@ -60,7 +60,7 @@ function useRemoteSchemaSources() {
   })), [connections]);
 }
 
-function openPostgresDesignerPanel(api: DockApi, connectionId: string, namespace: string, table?: string) {
+function openPostgresDesignerPanel(api: DockApi, connectionId: string, namespace?: string, table?: string) {
   const existing = api.panels.find(panel => panel.id.startsWith("postgres-designer-") &&
     panel.params?.connectionId === connectionId && panel.params.namespace === namespace && panel.params.table === table);
   if (existing) {
