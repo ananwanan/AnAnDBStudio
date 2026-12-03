@@ -6,6 +6,7 @@ use anandb_driver_mysql::{
     ddl::{DdlPlan, DdlRequest},
     edit::{EditRequest, EditSummary, MAX_EDIT_BYTES},
 };
+use anandb_extensions::Capability;
 use serde::de::DeserializeOwned;
 use tauri::State;
 
@@ -13,6 +14,8 @@ use crate::{
     error::{AppError, AppErrorCode},
     remote_connections::{RemoteManager, driver_error},
 };
+
+use super::remote::authorized_worker;
 
 const MAX_DDL_REQUEST_BYTES: usize = 1024 * 1024;
 
@@ -40,12 +43,12 @@ fn input<T: DeserializeOwned>(payload: &str, maximum: usize) -> Result<T, AppErr
 async fn with_worker<T: Send + 'static>(
     state: State<'_, Arc<RemoteManager>>,
     id: String,
+    capability: Capability,
     action: impl FnOnce(&mut MySqlConnection) -> Result<T, anandb_core::DatabaseError> + Send + 'static,
 ) -> Result<T, AppError> {
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        state
-            .worker(&id)?
+        authorized_worker(&state, &id, capability)?
             .call(move |driver| action(mysql(driver)?))
             .map_err(driver_error)
     })
@@ -60,7 +63,10 @@ pub async fn plan_mysql_ddl(
     payload: String,
 ) -> Result<DdlPlan, AppError> {
     let request: DdlRequest = input(&payload, MAX_DDL_REQUEST_BYTES)?;
-    with_worker(state, id, move |driver| driver.plan_ddl(&request)).await
+    with_worker(state, id, Capability::DesignSchema, move |driver| {
+        driver.plan_ddl(&request)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -71,7 +77,7 @@ pub async fn apply_mysql_ddl(
     confirmed: bool,
 ) -> Result<DdlPlan, AppError> {
     let request: DdlRequest = input(&payload, MAX_DDL_REQUEST_BYTES)?;
-    with_worker(state, id, move |driver| {
+    with_worker(state, id, Capability::DesignSchema, move |driver| {
         driver.apply_ddl(request, confirmed)
     })
     .await
@@ -84,5 +90,8 @@ pub async fn edit_mysql_table(
     payload: String,
 ) -> Result<EditSummary, AppError> {
     let request: EditRequest = input(&payload, MAX_EDIT_BYTES)?;
-    with_worker(state, id, move |driver| driver.apply_edits(request)).await
+    with_worker(state, id, Capability::EditRows, move |driver| {
+        driver.apply_edits(request)
+    })
+    .await
 }
