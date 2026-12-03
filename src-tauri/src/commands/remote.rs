@@ -22,7 +22,7 @@ fn extension_engine(dialect: Dialect) -> Engine {
     }
 }
 
-fn authorized_worker(
+pub(super) fn authorized_worker(
     manager: &RemoteManager,
     id: &str,
     capability: Capability,

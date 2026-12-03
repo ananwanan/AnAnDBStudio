@@ -37,13 +37,12 @@ fn builtin_drivers() -> Result<DriverRegistry<Engine>, RegistryError> {
             BTreeSet::from([Capability::Connect, Capability::Query, Capability::Browse]);
         let mut requested_permissions =
             BTreeSet::from([Permission::ReadMetadata, Permission::ExecuteUserSql]);
-        if engine == Engine::Sqlite {
+        if engine != Engine::PostgreSql {
             capabilities.extend([Capability::EditRows, Capability::DesignSchema]);
-            requested_permissions.extend([
-                Permission::OpenSelectedDatabase,
-                Permission::EditRows,
-                Permission::ModifySchema,
-            ]);
+            requested_permissions.extend([Permission::EditRows, Permission::ModifySchema]);
+        }
+        if engine == Engine::Sqlite {
+            requested_permissions.insert(Permission::OpenSelectedDatabase);
         } else {
             capabilities.insert(Capability::SshTunnel);
             requested_permissions.extend([
@@ -80,11 +79,20 @@ fn builtin_permission_policy(engine: Engine) -> BTreeSet<Permission> {
             Permission::ModifySchema,
         ]
         .into(),
-        _ => [
+        Engine::PostgreSql => [
             Permission::ConnectToDatabaseEndpoint,
             Permission::ReadMetadata,
             Permission::ExecuteUserSql,
             Permission::ForwardDatabaseEndpoint,
+        ]
+        .into(),
+        Engine::MySql | Engine::MariaDb => [
+            Permission::ConnectToDatabaseEndpoint,
+            Permission::ReadMetadata,
+            Permission::ExecuteUserSql,
+            Permission::ForwardDatabaseEndpoint,
+            Permission::EditRows,
+            Permission::ModifySchema,
         ]
         .into(),
     }
@@ -93,6 +101,13 @@ fn builtin_permission_policy(engine: Engine) -> BTreeSet<Permission> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grants_mutation_dispatch_for_drivers_that_support_it() {
+        assert!(resolve(Engine::MySql, Capability::EditRows).is_ok());
+        assert!(resolve(Engine::MariaDb, Capability::DesignSchema).is_ok());
+        assert!(resolve(Engine::PostgreSql, Capability::EditRows).is_err());
+    }
 
     #[test]
     fn registers_all_engines_and_only_remote_engines_allow_tunnels() {
