@@ -4,12 +4,12 @@
 >
 > 现代化、跨平台的专业数据库管理工具。
 
-[![Status](https://img.shields.io/badge/status-M2%20merged%20into%20dev-yellow)](#development-roadmap--开发路线)
+[![Status](https://img.shields.io/badge/status-M4%20integrated%20%7C%20M5%20in%20progress-yellow)](#development-roadmap--开发路线)
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack)
 
 AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。**首个目标是提供可靠、可用于实际工作的 SQLite 3 管理体验**，随后扩展 PostgreSQL、MySQL 与 MariaDB。
 
-> **项目状态（2026-11-13）**：M0–M3 已合入 `dev`。M4 SQLite 事务化数据编辑在 `feat/m4-data-editing` 待维护者验收。v0.1.0 仍为 MVP 目标。 [M2 验收](docs/acceptance/M2.md) · [M3 验收](docs/acceptance/M3.md) · [M4 验收](docs/acceptance/M4.md)
+> **项目状态（2026-12-03）**：M0–M4 已合入 `dev`（PR #11），作为后续开发基线；历史测试与人工验收暂缓。M5 在 `feat/m5-schema-designer` 和 `feat/m5-m10-integration` 开发中，目前实现元数据、原始 DDL 与结构依赖报告，尚未实现可视化表设计及安全迁移，也未完成编译验收。v0.1.0 仍为 MVP 目标。 [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [待验证事项](docs/PENDING_VALIDATION.md) [M2 验收](docs/acceptance/M2.md) · [M3 验收](docs/acceptance/M3.md) · [M4 验收](docs/acceptance/M4.md)
 
 ## Product goals / 产品目标
 
