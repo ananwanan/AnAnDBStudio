@@ -8,6 +8,7 @@ use crate::error::{AppError, AppErrorCode};
 use anandb_driver_sqlite::{
     SchemaSnapshot,
     browse::{Page, ResultInfo, TableRequest},
+    ddl::{CreateTable, CreateTablePlan},
     edit::{EditRequest, EditResult, MAX_EDIT_BYTES},
 };
 
@@ -53,6 +54,43 @@ pub async fn get_sqlite_schema(
     tauri::async_runtime::spawn_blocking(move || manager.schema(id))
         .await
         .map_err(|_| worker_error())?
+}
+
+#[tauri::command]
+pub async fn plan_sqlite_create_table(payload: String) -> Result<CreateTablePlan, AppError> {
+    parse_table_draft(&payload)?
+        .plan()
+        .map_err(|reason| AppError::new(AppErrorCode::InvalidArgument, reason))
+}
+
+#[tauri::command]
+pub async fn create_sqlite_table(
+    manager: State<'_, Arc<ConnectionManager>>,
+    id: String,
+    payload: String,
+    expected_version: i64,
+) -> Result<CreateTablePlan, AppError> {
+    let draft = parse_table_draft(&payload)?;
+    let manager = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        manager
+            .worker(&id)?
+            .create_table(draft, expected_version)
+            .map_err(|reason| AppError::new(AppErrorCode::QueryFailed, reason))
+    })
+    .await
+    .map_err(|_| worker_error())?
+}
+
+fn parse_table_draft(payload: &str) -> Result<CreateTable, AppError> {
+    if payload.len() > 512 * 1024 {
+        return Err(AppError::new(
+            AppErrorCode::InvalidArgument,
+            "SQLite table draft exceeds 512 KiB",
+        ));
+    }
+    serde_json::from_str(payload)
+        .map_err(|_| AppError::new(AppErrorCode::InvalidArgument, "Invalid SQLite table draft"))
 }
 
 fn worker_error() -> AppError {

@@ -95,7 +95,7 @@ impl ConnectionManager {
         Ok(entries.values().map(|entry| entry.info.clone()).collect())
     }
 
-    fn worker(
+    pub(crate) fn worker(
         &self,
         id: &str,
     ) -> Result<Arc<anandb_driver_sqlite::worker::ConnectionWorker>, AppError> {

@@ -34,6 +34,8 @@ pub struct SchemaColumn {
     pub primary_key_position: i64,
     /// 0 = normal, 1 = hidden virtual-table column, 2/3 = generated.
     pub hidden: i64,
+    pub collation: Option<String>,
+    pub auto_increment: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -330,6 +332,27 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
                 check_text(value, &mut text_bytes)?;
             }
             let not_null: i64 = row.get(3).map_err(SqliteError::Database)?;
+            let (collation, auto_increment) = if object
+                .table_options
+                .as_ref()
+                .is_some_and(|options| options.table_type == "table")
+            {
+                let (_, collation, _, _, auto_increment) =
+                    transaction.column_metadata(Some("main"), &object.name, &name)?;
+                let collation = collation
+                    .map(|name| {
+                        name.to_str().map(str::to_owned).map_err(|error| {
+                            SqliteError::Database(rusqlite::Error::Utf8Error(0, error))
+                        })
+                    })
+                    .transpose()?;
+                if let Some(value) = &collation {
+                    check_text(value, &mut text_bytes)?;
+                }
+                (collation, Some(auto_increment))
+            } else {
+                (None, None)
+            };
             object.columns.push(SchemaColumn {
                 cid: row.get(0).map_err(SqliteError::Database)?,
                 name,
@@ -338,6 +361,8 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
                 default_sql,
                 primary_key_position: row.get(5).map_err(SqliteError::Database)?,
                 hidden: row.get(6).map_err(SqliteError::Database)?,
+                collation,
+                auto_increment,
             });
             total_columns += 1;
         }
@@ -481,6 +506,9 @@ mod tests {
             .find(|object| object.name == "child")
             .unwrap();
         assert!(child.requires_original_ddl);
+        assert_eq!(child.columns[0].auto_increment, Some(true));
+        assert_eq!(child.columns[1].auto_increment, Some(false));
+        assert_eq!(child.columns[1].collation.as_deref(), Some("NOCASE"));
         let ddl = child.ddl.as_deref().unwrap();
         assert!(ddl.contains("AUTOINCREMENT") && ddl.contains("COLLATE NOCASE CHECK"));
         let key = &child.foreign_keys[0];

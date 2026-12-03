@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OpenFlags};
 
 pub mod browse;
+pub mod ddl;
 pub mod edit;
 pub mod query;
 pub mod schema;

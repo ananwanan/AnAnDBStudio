@@ -1,4 +1,5 @@
 //! One owning thread per SQLite connection, with one bounded result slot.
+use crate::ddl::{CreateTable, CreateTablePlan};
 use crate::edit::{self, EditRequest, EditResult};
 use crate::{
     SchemaSnapshot, SqliteDatabase, SqliteError,
@@ -38,6 +39,11 @@ struct State {
 enum Request {
     Query(String, u64, bool),
     Schema(mpsc::SyncSender<Result<SchemaSnapshot, SqliteError>>),
+    CreateTable(
+        CreateTablePlan,
+        i64,
+        mpsc::SyncSender<Result<CreateTablePlan, String>>,
+    ),
     Browse(BrowseTask),
     Close(Option<mpsc::SyncSender<Result<(), String>>>),
 }
@@ -113,6 +119,14 @@ impl ConnectionWorker {
                         }
                         Request::Schema(reply) => {
                             let result = database.read_schema();
+                            if let Ok(mut state) = thread_state.lock() {
+                                state.busy = false;
+                            }
+                            let _ = reply.send(result);
+                        }
+                        Request::CreateTable(plan, version, reply) => {
+                            let result =
+                                plan.apply(&mut database.connection, version, &thread_closed);
                             if let Ok(mut state) = thread_state.lock() {
                                 state.busy = false;
                             }
@@ -217,6 +231,33 @@ impl ConnectionWorker {
             .recv()
             .map_err(|_| schema_worker_error("Worker stopped"))?
     }
+    pub fn create_table(
+        &self,
+        draft: CreateTable,
+        version: i64,
+    ) -> Result<CreateTablePlan, String> {
+        let plan = draft.plan()?;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        {
+            let mut state = self.state.lock().map_err(|_| "Worker unavailable")?;
+            if state.closed || state.busy {
+                return Err("Connection is closed or busy".into());
+            }
+            state.busy = true;
+            if self
+                .sender
+                .send(Request::CreateTable(plan, version, sender))
+                .is_err()
+            {
+                state.busy = false;
+                return Err("Worker stopped".into());
+            }
+        }
+        receiver
+            .recv()
+            .map_err(|_| "Worker stopped before returning table creation status")?
+    }
+
     pub fn close(&self) -> Result<(), String> {
         let (sender, receiver) = mpsc::sync_channel(1);
         {

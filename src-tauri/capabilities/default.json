@@ -12,6 +12,8 @@
     "allow-list-sqlite-connections",
     "allow-close-sqlite-connection",
     "allow-get-sqlite-schema",
+    "allow-plan-sqlite-create-table",
+    "allow-create-sqlite-table",
     "dialog:allow-open",
     "allow-start-sqlite-query",
     "allow-poll-sqlite-query",
