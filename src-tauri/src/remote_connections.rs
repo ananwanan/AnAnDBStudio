@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anandb_core::{ConnectionConfig, DatabaseError, DatabaseInfo, Dialect, ErrorKind};
@@ -44,6 +44,7 @@ pub struct RemoteManager {
     entries: Mutex<BTreeMap<String, Entry>>,
     next_id: AtomicU64,
     opening: AtomicU64,
+    shutting_down: AtomicBool,
 }
 
 impl RemoteManager {
@@ -62,6 +63,9 @@ impl RemoteManager {
         route: Option<SocketAddr>,
         guard: T,
     ) -> Result<RemoteConnection, AppError> {
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(shutting_down());
+        }
         request.config.validate().map_err(driver_error)?;
         if request
             .password
@@ -141,7 +145,11 @@ impl RemoteManager {
             connected: true,
         };
         if !test_only {
-            self.entries.lock().map_err(|_| internal())?.insert(
+            let mut entries = self.entries.lock().map_err(|_| internal())?;
+            if self.shutting_down.load(Ordering::Acquire) {
+                return Err(shutting_down());
+            }
+            entries.insert(
                 id,
                 Entry {
                     connection: connection.clone(),
@@ -178,6 +186,18 @@ impl RemoteManager {
         Ok(())
     }
 
+    pub(crate) fn close_all(&self) -> bool {
+        self.shutting_down.store(true, Ordering::Release);
+        let entries = match self.entries.lock() {
+            Ok(mut entries) => std::mem::take(&mut *entries),
+            Err(_) => return false,
+        };
+        for entry in entries.into_values() {
+            entry.worker.close();
+        }
+        true
+    }
+
     pub fn worker(&self, id: &str) -> Result<Arc<SessionWorker>, AppError> {
         self.entries
             .lock()
@@ -194,6 +214,10 @@ impl Drop for OpenReservation<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
+}
+
+fn shutting_down() -> AppError {
+    AppError::new(AppErrorCode::ConnectionBusy, "Application is closing")
 }
 
 fn credential(dialect: Dialect, config: &ConnectionConfig) -> Result<keyring::Entry, AppError> {

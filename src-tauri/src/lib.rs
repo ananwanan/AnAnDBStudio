@@ -89,10 +89,13 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::Exit => {
-                if !app
+                let remote_closed = app
+                    .state::<Arc<remote_connections::RemoteManager>>()
+                    .close_all();
+                let sqlite_closed = app
                     .state::<Arc<connections::ConnectionManager>>()
-                    .close_all()
-                {
+                    .close_all();
+                if !remote_closed || !sqlite_closed {
                     diagnostics::record(diagnostics::Event::CleanupFailed);
                 }
                 diagnostics::record(diagnostics::Event::Stopped);

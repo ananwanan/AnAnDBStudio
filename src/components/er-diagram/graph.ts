@@ -200,6 +200,9 @@ export function relationshipCurve(
 }
 
 export function abbreviate(value: string, limit: number) {
-  const characters = Array.from(value.replace(/[\u0000-\u001f\uFFFE\uFFFF]/gu, "�"));
+  const characters = Array.from(value, character => {
+    const point = character.codePointAt(0) ?? 0;
+    return point < 0x20 || point === 0xfffe || point === 0xffff ? "�" : character;
+  });
   return characters.length > limit ? `${characters.slice(0, limit - 1).join("")}…` : characters.join("");
 }

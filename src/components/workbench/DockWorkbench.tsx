@@ -139,7 +139,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     restoreLayout(instance);
     reconcileSqlTabs(instance);
     removeRestoredDataTabs(instance);
-    for (const panel of [...instance.panels]) {
+    for (const panel of instance.panels.slice()) {
       if (/^(schema-create-|schema-design-|sqlite-tools-|remote-query-|remote-table-)/.test(panel.id)) instance.removePanel(panel);
     }
     setApi(instance);
