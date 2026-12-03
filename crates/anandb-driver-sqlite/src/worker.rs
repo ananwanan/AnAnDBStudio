@@ -1,6 +1,7 @@
 //! One owning thread per SQLite connection, with one bounded result slot.
 use crate::ddl::{CreateTable, CreateTablePlan};
 use crate::edit::{self, EditRequest, EditResult};
+use crate::schema_change::{self, SchemaChange, SchemaChangePlan};
 use crate::{
     SchemaSnapshot, SqliteDatabase, SqliteError,
     browse::{
@@ -256,6 +257,76 @@ impl ConnectionWorker {
         receiver
             .recv()
             .map_err(|_| "Worker stopped before returning table creation status")?
+    }
+
+    pub fn plan_schema_change(&self, change: SchemaChange) -> Result<SchemaChangePlan, String> {
+        change.plan(&self.schema().map_err(|err| err.to_string())?)
+    }
+
+    pub fn commit_schema_change(
+        &self,
+        operation_id: String,
+        change: SchemaChange,
+        expected_version: i64,
+    ) -> Result<SchemaChangePlan, String> {
+        validate_operation_id(&operation_id).map_err(|_| "Invalid schema change operation ID")?;
+        let (reply, receiver) = mpsc::sync_channel(1);
+        {
+            let mut state = self.state.lock().map_err(|_| "Worker unavailable")?;
+            if state.closed || state.busy {
+                return Err("Connection is closed or busy".into());
+            }
+            if let Some(index) = state
+                .pending_edit_cancels
+                .iter()
+                .position(|id| id == &operation_id)
+            {
+                state.pending_edit_cancels.remove(index);
+                return Err("Schema change cancelled before it entered the worker queue".into());
+            }
+            let closed = Arc::clone(&self.closed);
+            let shared = Arc::clone(&self.state);
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let cancel_flag = Arc::clone(&cancelled);
+            let deadline = std::time::Instant::now() + Duration::from_secs(300);
+            let task = move |db: &mut rusqlite::Connection| {
+                let interrupted = {
+                    let closed = Arc::clone(&closed);
+                    let cancel_flag = Arc::clone(&cancel_flag);
+                    move || {
+                        closed.load(Ordering::Acquire)
+                            || cancel_flag.load(Ordering::Acquire)
+                            || std::time::Instant::now() >= deadline
+                    }
+                };
+                let result = db
+                    .progress_handler(1000, Some(interrupted))
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| {
+                        schema_change::apply_change(
+                            db,
+                            change,
+                            expected_version,
+                            &closed,
+                            &cancel_flag,
+                        )
+                    });
+                let _ = db.progress_handler(0, None::<fn() -> bool>);
+                if let Ok(mut state) = shared.lock() {
+                    state.busy = false;
+                    state.edit = None;
+                }
+                let _ = reply.send(result);
+            };
+            self.sender
+                .send(Request::Browse(Box::new(task)))
+                .map_err(|_| "Worker stopped")?;
+            state.busy = true;
+            state.edit = Some((operation_id, cancelled));
+        }
+        receiver
+            .recv()
+            .map_err(|_| "Worker stopped before returning schema change status")?
     }
 
     pub fn close(&self) -> Result<(), String> {

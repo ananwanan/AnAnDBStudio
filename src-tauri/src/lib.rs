@@ -18,6 +18,8 @@ pub fn run() {
             commands::connections::get_sqlite_schema,
             commands::connections::plan_sqlite_create_table,
             commands::connections::create_sqlite_table,
+            commands::connections::plan_sqlite_schema_change,
+            commands::connections::commit_sqlite_schema_change,
             commands::connections::start_sqlite_query,
             commands::connections::poll_sqlite_query,
             commands::connections::cancel_sqlite_query,

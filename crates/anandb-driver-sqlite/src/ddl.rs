@@ -40,6 +40,52 @@ pub struct ColumnDefinition {
     pub column_type: ColumnType,
     pub not_null: bool,
     pub unique: bool,
+    #[serde(default)]
+    pub default: Option<ColumnDefault>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ColumnDefault {
+    Null,
+    Integer(String),
+    Real(String),
+    Text(String),
+    CurrentTimestamp,
+}
+
+impl ColumnDefault {
+    fn sql(&self) -> Result<String, &'static str> {
+        Ok(match self {
+            Self::Null => "NULL".into(),
+            Self::CurrentTimestamp => "CURRENT_TIMESTAMP".into(),
+            Self::Integer(value) => value
+                .parse::<i64>()
+                .map_err(|_| "Default INTEGER must be in int64 range")?
+                .to_string(),
+            Self::Real(value) => {
+                let number = value
+                    .parse::<f64>()
+                    .map_err(|_| "Default REAL must be a finite number")?;
+                if !number.is_finite() {
+                    return Err("Default REAL must be a finite number");
+                }
+                // Scientific notation ensures integral real defaults retain their REAL type.
+                format!("{number:e}")
+            }
+            Self::Text(value) => {
+                if value.contains('\0') || value.len() > 4096 {
+                    return Err("Default TEXT must be at most 4 KiB and cannot contain NUL");
+                }
+                format!("'{}'", value.replace('\'', "''"))
+            }
+        })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,12 +107,38 @@ pub struct CreateTablePlan {
     pub affected_object: String,
 }
 
-fn validate_name(name: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() || name.len() > 1024 || name.contains('\0') {
         Err("Invalid SQLite identifier")
     } else {
         Ok(())
     }
+}
+
+pub(crate) fn render_column(
+    column: &ColumnDefinition,
+    strict: bool,
+    auto_increment: bool,
+) -> Result<String, &'static str> {
+    validate_name(&column.name)?;
+    if strict && matches!(column.column_type, ColumnType::Numeric) {
+        return Err("STRICT tables do not support the NUMERIC declaration");
+    }
+    let mut definition = format!("{} {}", identifier(&column.name), column.column_type.sql());
+    if auto_increment {
+        definition.push_str(" PRIMARY KEY AUTOINCREMENT");
+    }
+    if column.not_null {
+        definition.push_str(" NOT NULL");
+    }
+    if column.unique {
+        definition.push_str(" UNIQUE");
+    }
+    if let Some(default) = &column.default {
+        definition.push_str(" DEFAULT ");
+        definition.push_str(&default.sql()?);
+    }
+    Ok(definition)
 }
 
 impl CreateTable {
@@ -105,21 +177,11 @@ impl CreateTable {
             if !names.insert(column.name.to_ascii_lowercase()) {
                 return Err("Column names must be distinct under SQLite identifier comparison");
             }
-            if self.strict && matches!(column.column_type, ColumnType::Numeric) {
-                return Err("STRICT tables do not support the NUMERIC declaration");
-            }
-            let mut definition =
-                format!("{} {}", identifier(&column.name), column.column_type.sql());
-            if self.auto_increment && self.primary_key == [position] {
-                definition.push_str(" PRIMARY KEY AUTOINCREMENT");
-            }
-            if column.not_null {
-                definition.push_str(" NOT NULL");
-            }
-            if column.unique {
-                definition.push_str(" UNIQUE");
-            }
-            definitions.push(definition);
+            definitions.push(render_column(
+                column,
+                self.strict,
+                self.auto_increment && self.primary_key == [position],
+            )?);
         }
         if !self.primary_key.is_empty() && !self.auto_increment {
             let key = self
@@ -211,12 +273,14 @@ mod tests {
                     column_type: ColumnType::Integer,
                     not_null: true,
                     unique: false,
+                    default: None,
                 },
                 ColumnDefinition {
                     name: "值".into(),
                     column_type: ColumnType::Text,
                     not_null: true,
                     unique: true,
+                    default: None,
                 },
             ],
             primary_key: vec![1, 0],
@@ -292,6 +356,7 @@ mod tests {
                 column_type: ColumnType::Text,
                 not_null: true,
                 unique: true,
+                default: None,
             })
             .collect();
         assert_eq!(

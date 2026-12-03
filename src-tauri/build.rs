@@ -9,6 +9,8 @@ fn main() {
             "get_sqlite_schema",
             "plan_sqlite_create_table",
             "create_sqlite_table",
+            "plan_sqlite_schema_change",
+            "commit_sqlite_schema_change",
             "start_sqlite_query",
             "poll_sqlite_query",
             "cancel_sqlite_query",

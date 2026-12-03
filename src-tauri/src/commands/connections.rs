@@ -10,6 +10,7 @@ use anandb_driver_sqlite::{
     browse::{Page, ResultInfo, TableRequest},
     ddl::{CreateTable, CreateTablePlan},
     edit::{EditRequest, EditResult, MAX_EDIT_BYTES},
+    schema_change::{SchemaChange, SchemaChangePlan},
 };
 
 #[tauri::command]
@@ -91,6 +92,59 @@ fn parse_table_draft(payload: &str) -> Result<CreateTable, AppError> {
     }
     serde_json::from_str(payload)
         .map_err(|_| AppError::new(AppErrorCode::InvalidArgument, "Invalid SQLite table draft"))
+}
+
+#[tauri::command]
+pub async fn plan_sqlite_schema_change(
+    manager: State<'_, Arc<ConnectionManager>>,
+    id: String,
+    payload: String,
+) -> Result<SchemaChangePlan, AppError> {
+    let change = parse_schema_change(&payload)?;
+    let manager = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        manager
+            .worker(&id)?
+            .plan_schema_change(change)
+            .map_err(|reason| AppError::new(AppErrorCode::InvalidArgument, reason))
+    })
+    .await
+    .map_err(|_| worker_error())?
+}
+
+#[tauri::command]
+pub async fn commit_sqlite_schema_change(
+    manager: State<'_, Arc<ConnectionManager>>,
+    id: String,
+    operation_id: String,
+    payload: String,
+    expected_version: i64,
+) -> Result<SchemaChangePlan, AppError> {
+    let change = parse_schema_change(&payload)?;
+    let manager = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        manager
+            .worker(&id)?
+            .commit_schema_change(operation_id, change, expected_version)
+            .map_err(|reason| AppError::new(AppErrorCode::QueryFailed, reason))
+    })
+    .await
+    .map_err(|_| worker_error())?
+}
+
+fn parse_schema_change(payload: &str) -> Result<SchemaChange, AppError> {
+    if payload.len() > 512 * 1024 {
+        return Err(AppError::new(
+            AppErrorCode::InvalidArgument,
+            "SQLite schema change exceeds 512 KiB",
+        ));
+    }
+    serde_json::from_str(payload).map_err(|_| {
+        AppError::new(
+            AppErrorCode::InvalidArgument,
+            "Invalid SQLite schema change",
+        )
+    })
 }
 
 fn worker_error() -> AppError {

@@ -398,6 +398,28 @@ function decodeCreateTablePlan(raw: unknown) {
     return { sql: raw.sql, affectedObject: raw.affectedObject };
 }
 
+function readPlanStrings(raw: unknown, limit: number): string[] {
+    if (!Array.isArray(raw) || raw.length > limit || !raw.every(isMetadataText)) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite migration plan details");
+    }
+    return raw;
+}
+
+function decodeSchemaChangePlan(raw: unknown) {
+    if (!isRecord(raw) || typeof raw.schemaVersion !== "number" ||
+        !Number.isInteger(raw.schemaVersion) || raw.schemaVersion < -2147483648 || raw.schemaVersion > 2147483647 ||
+        typeof raw.destructive !== "boolean") {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite migration plan");
+    }
+    return {
+        schemaVersion: raw.schemaVersion,
+        sql: readPlanStrings(raw.sql, MAX_SCHEMA_OBJECTS + 16),
+        affectedObjects: readPlanStrings(raw.affectedObjects, MAX_SCHEMA_OBJECTS + 16),
+        warnings: readPlanStrings(raw.warnings, 16),
+        destructive: raw.destructive,
+    };
+}
+
 // Rust's unit type is serialized as null by Tauri.
 // Undefined is also accepted for mocked transports.
 function decodeVoid(response: unknown): void {
@@ -435,6 +457,8 @@ const RESPONSE_DECODERS: {
     get_sqlite_schema: decodeSchemaSnapshot,
     plan_sqlite_create_table: decodeCreateTablePlan,
     create_sqlite_table: decodeCreateTablePlan,
+    plan_sqlite_schema_change: decodeSchemaChangePlan,
+    commit_sqlite_schema_change: decodeSchemaChangePlan,
 };
 
 export async function invokeIpc<C extends IpcCommandName>(

@@ -15,6 +15,7 @@ pub mod ddl;
 pub mod edit;
 pub mod query;
 pub mod schema;
+pub mod schema_change;
 pub mod worker;
 pub use schema::{SchemaColumn, SchemaObject, SchemaObjectKind, SchemaSnapshot};
 

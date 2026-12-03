@@ -14,7 +14,7 @@ const MAX_SCHEMA_DETAILS: usize = 16384;
 pub const MAX_METADATA_TEXT_BYTES: usize = 65536;
 pub const MAX_SCHEMA_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SchemaObjectKind {
     Table,
@@ -210,12 +210,18 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
     // Keep object enumeration and per-table column discovery on one snapshot.
     // A DEFERRED read transaction also works for read-only SQLite handles.
     let transaction = connection.transaction().map_err(SqliteError::Database)?;
-    let schema_version = crate::browse::table::schema_version(&transaction)?;
+    let snapshot = read_schema_snapshot(&transaction)?;
+    transaction.commit().map_err(SqliteError::Database)?;
+    Ok(snapshot)
+}
+
+pub(crate) fn read_schema_snapshot(connection: &Connection) -> Result<SchemaSnapshot, SqliteError> {
+    let schema_version = crate::browse::table::schema_version(connection)?;
     let mut objects = Vec::new();
     let mut text_bytes = 0usize;
 
     {
-        let mut statement = transaction
+        let mut statement = connection
             .prepare(
                 "SELECT type, name, tbl_name, sql
                  FROM main.sqlite_schema
@@ -275,14 +281,14 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
     for object in &mut objects {
         if object.kind == SchemaObjectKind::Index {
             object.index = Some(read_index(
-                &transaction,
+                connection,
                 object,
                 &mut text_bytes,
                 &mut details,
             )?);
         }
         if object.kind == SchemaObjectKind::Table {
-            let options = transaction.query_row(
+            let options = connection.query_row(
                 "SELECT type, strict, wr FROM pragma_table_list(?1)
                  WHERE schema = 'main' AND name = ?1",
                 [&object.name],
@@ -297,7 +303,7 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
             check_text(&options.table_type, &mut text_bytes)?;
             object.table_options = Some(options);
             object.foreign_keys =
-                read_foreign_keys(&transaction, &object.name, &mut text_bytes, &mut details)?;
+                read_foreign_keys(connection, &object.name, &mut text_bytes, &mut details)?;
         }
         if !matches!(
             object.kind,
@@ -306,7 +312,7 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
             continue;
         }
 
-        let mut statement = transaction
+        let mut statement = connection
             .prepare(
                 "SELECT cid, name, type, \"notnull\", dflt_value, pk, hidden
                  FROM pragma_table_xinfo(?1, ?2)
@@ -338,7 +344,7 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
                 .is_some_and(|options| options.table_type == "table")
             {
                 let (_, collation, _, _, auto_increment) =
-                    transaction.column_metadata(Some("main"), &object.name, &name)?;
+                    connection.column_metadata(Some("main"), &object.name, &name)?;
                 let collation = collation
                     .map(|name| {
                         name.to_str().map(str::to_owned).map_err(|error| {
@@ -368,7 +374,6 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
         }
     }
 
-    transaction.commit().map_err(SqliteError::Database)?;
     Ok(SchemaSnapshot {
         schema: "main".to_owned(),
         objects,

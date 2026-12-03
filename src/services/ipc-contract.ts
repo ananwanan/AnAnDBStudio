@@ -74,9 +74,21 @@ export interface SqliteSchemaSnapshot {
 
 export type SqliteColumnType = "integer" | "real" | "text" | "blob" | "any" | "numeric";
 
+export type SqliteColumnDefault =
+    | { kind: "null" | "currentTimestamp" }
+    | { kind: "integer" | "real" | "text"; value: string };
+
+export interface SqliteColumnDefinition {
+    name: string;
+    columnType: SqliteColumnType;
+    notNull: boolean;
+    unique: boolean;
+    default?: SqliteColumnDefault;
+}
+
 export interface SqliteTableDraft {
     name: string;
-    columns: { name: string; columnType: SqliteColumnType; notNull: boolean; unique: boolean }[];
+    columns: SqliteColumnDefinition[];
     primaryKey: number[];
     autoIncrement: boolean;
     strict: boolean;
@@ -88,7 +100,25 @@ export interface SqliteCreateTablePlan {
     affectedObject: string;
 }
 
+export type SchemaChange =
+    | { kind: "renameTable"; table: string; name: string }
+    | { kind: "renameColumn"; table: string; column: string; name: string }
+    | { kind: "addColumn"; table: string; column: SqliteColumnDefinition }
+    | { kind: "dropColumn"; table: string; column: string }
+    | { kind: "dropObject"; objectKind: SqliteSchemaObjectKind; name: string }
+    | { kind: "defineObject"; objectKind: Exclude<SqliteSchemaObjectKind, "table">; name: string; ddl: string; replace: boolean };
+
+export interface SchemaChangePlan {
+    schemaVersion: number;
+    sql: readonly string[];
+    affectedObjects: readonly string[];
+    warnings: readonly string[];
+    destructive: boolean;
+}
+
 export interface IpcCommands {
+    plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
+    commit_sqlite_schema_change: { args: { id: string; operationId: string; payload: string; expectedVersion: number }; result: SchemaChangePlan };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };

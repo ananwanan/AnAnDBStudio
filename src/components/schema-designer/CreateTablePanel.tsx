@@ -1,3 +1,4 @@
+import { ColumnDefaultControl } from "./ColumnDefaultControl";
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Button } from "@/components/ui/button";
@@ -145,6 +146,7 @@ export function CreateTablePanel({ api, params }: IDockviewPanelProps<{ connecti
               onChange={event => changeColumn(index, { notNull: event.target.checked })} /> NOT NULL</label>
             <label><input type="checkbox" checked={column.unique}
               onChange={event => changeColumn(index, { unique: event.target.checked })} /> UNIQUE</label>
+            <ColumnDefaultControl value={column.default} onChange={value => changeColumn(index, { default: value })} />
             <Button size="xs" variant="ghost" disabled={index === 0} onClick={() => moveColumn(index, index - 1)}>上移</Button>
             <Button size="xs" variant="ghost" disabled={index === draft.columns.length - 1} onClick={() => moveColumn(index, index + 1)}>下移</Button>
             <Button size="xs" variant="ghost" disabled={draft.columns.length === 1} onClick={() => removeColumn(index)}>移除</Button>

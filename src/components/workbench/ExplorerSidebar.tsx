@@ -18,7 +18,9 @@ const GROUPS: ReadonlyArray<{ kind: SqliteSchemaObjectKind; title: string }> = [
   { kind: "trigger", title: "Triggers" },
 ];
 
-function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; onBrowse: () => void }) {
+function SchemaObjectNode({ object, onBrowse, onDesign }: {
+  object: SqliteSchemaObject; onBrowse: () => void; onDesign?: () => void;
+}) {
   const [menu, setMenu] = useState(false);
   const [showDefinition, setShowDefinition] = useState(false);
   const details = useRef<HTMLDetailsElement>(null);
@@ -84,6 +86,10 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
         <button type="button" autoFocus className="rounded px-2 py-1 text-xs hover:bg-muted"
           onClick={() => { setMenu(false); onBrowse(); }}>查看数据</button>
       )}
+      {onDesign && object.ddl && (
+        <button type="button" className="rounded px-2 py-1 text-xs hover:bg-muted"
+          onClick={() => { setMenu(false); onDesign(); }}>设计结构</button>
+      )}
       {object.ddl && (
         <button type="button" autoFocus={!browsable} className="rounded px-2 py-1 text-xs hover:bg-muted"
           onClick={() => {
@@ -101,10 +107,11 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
 interface ExplorerSidebarProps {
   onNewConnection: () => void;
   onCreateTable?: (id: string) => void;
+  onDesignObject?: (id: string, kind: SqliteSchemaObjectKind, name?: string) => void;
   onOpenTable?: (connectionId: string, schema: "main", table: string) => void;
 }
 
-export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable }: ExplorerSidebarProps) {
+export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onDesignObject }: ExplorerSidebarProps) {
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -215,7 +222,13 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable }:
                     <ChevronRight className="size-3.5 transition-transform group-open/category:rotate-90" />
                     {group.title} ({matching.length})
                   </summary>
-                  {matching.map((object) => <SchemaObjectNode key={`${object.kind}:${object.name}`} object={object} onBrowse={() => {
+                  {group.kind !== "table" && !selected.readOnly && onDesignObject && (
+                    <Button size="xs" variant="ghost" onClick={() => onDesignObject(selected.id, group.kind)}>新建对象</Button>
+                  )}
+                  {matching.map((object) => <SchemaObjectNode key={`${object.kind}:${object.name}`} object={object}
+                    onDesign={onDesignObject && !object.name.toLowerCase().startsWith("sqlite_") ?
+                      () => onDesignObject(selected.id, object.kind, object.name) : undefined}
+                    onBrowse={() => {
                     setBrowseError(null);
                     try { onOpenTable?.(selected.id, schema.snapshot.schema, object.name); }
                     catch (error) { setBrowseError(error instanceof Error ? error.message : "无法打开数据标签"); }
