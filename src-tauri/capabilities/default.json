@@ -50,6 +50,8 @@
     "allow-cancel-remote-query",
     "allow-get-remote-result-page",
     "allow-browse-remote-table",
+    "allow-preview-remote-jsonl",
+    "allow-apply-remote-jsonl",
     "allow-choose-ssh-file",
     "allow-plan-mysql-ddl",
     "allow-apply-mysql-ddl",

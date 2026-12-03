@@ -53,6 +53,8 @@ const commands = [
     "cancel_remote_query",
     "get_remote_result_page",
     "browse_remote_table",
+    "preview_remote_jsonl",
+    "apply_remote_jsonl",
     "choose_ssh_file",
     "plan_mysql_ddl",
     "apply_mysql_ddl",

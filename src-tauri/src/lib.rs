@@ -5,6 +5,7 @@ mod diagnostics;
 mod driver_registry;
 pub mod error;
 mod remote_connections;
+mod remote_import;
 mod ssh_connections;
 
 use std::sync::Arc;
@@ -32,6 +33,7 @@ pub fn run() {
         ))
         .manage(Arc::new(ssh_connections::SshFiles::default()))
         .manage(Arc::new(remote_connections::RemoteManager::default()))
+        .manage(Arc::new(commands::remote_import::RemoteImports::default()))
         .invoke_handler(tauri::generate_handler![
             commands::app_info::get_app_info,
             commands::updates::get_app_update_status,
@@ -76,6 +78,8 @@ pub fn run() {
             commands::remote::cancel_remote_query,
             commands::remote::get_remote_result_page,
             commands::remote::browse_remote_table,
+            commands::remote_import::preview_remote_jsonl,
+            commands::remote_import::apply_remote_jsonl,
             ssh_connections::choose_ssh_file,
             commands::mysql::plan_mysql_ddl,
             commands::mysql::apply_mysql_ddl,

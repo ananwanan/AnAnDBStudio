@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-remote-jsonl"
+description = "Enables the preview_remote_jsonl command without any pre-configured scope."
+commands.allow = ["preview_remote_jsonl"]
+
+[[permission]]
+identifier = "deny-preview-remote-jsonl"
+description = "Denies the preview_remote_jsonl command without any pre-configured scope."
+commands.deny = ["preview_remote_jsonl"]
