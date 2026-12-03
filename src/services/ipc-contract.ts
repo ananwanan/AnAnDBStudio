@@ -26,6 +26,8 @@ export interface SqliteSchemaColumn {
     readonly defaultSql: string | null;
     readonly primaryKeyPosition: number;
     readonly hidden: number;
+    readonly collation?: string | null;
+    readonly autoIncrement?: boolean | null;
 }
 
 export interface SqliteSchemaObject {
@@ -70,7 +72,25 @@ export interface SqliteSchemaSnapshot {
     readonly objects: readonly SqliteSchemaObject[];
 }
 
+export type SqliteColumnType = "integer" | "real" | "text" | "blob" | "any" | "numeric";
+
+export interface SqliteTableDraft {
+    name: string;
+    columns: { name: string; columnType: SqliteColumnType; notNull: boolean; unique: boolean }[];
+    primaryKey: number[];
+    autoIncrement: boolean;
+    strict: boolean;
+    withoutRowid: boolean;
+}
+
+export interface SqliteCreateTablePlan {
+    sql: string;
+    affectedObject: string;
+}
+
 export interface IpcCommands {
+    plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
+    create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };
     poll_sqlite_query: { args: { id: string; jobId: string }; result: QueryJob };
     open_sqlite_table_result: { args: { id: string; request: TableRequest; timeoutMs: number; countRows?: boolean }; result: ResultInfo };

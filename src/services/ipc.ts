@@ -227,7 +227,7 @@ function isNonNegativeSafeInt(value: unknown): value is number {
     return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function decodeSchemaColumn(raw: unknown): SqliteSchemaColumn {
+function decodeSchemaColumn(raw: unknown, budget: SchemaDetailBudget, versioned: boolean): SqliteSchemaColumn {
     if (!isRecord(raw) ||
         !isNonNegativeSafeInt(raw.cid) ||
         !isMetadataText(raw.name) ||
@@ -238,6 +238,10 @@ function decodeSchemaColumn(raw: unknown): SqliteSchemaColumn {
         !isNonNegativeSafeInt(raw.hidden) || raw.hidden > 3) {
         throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema column");
     }
+    const autoIncrement = raw.autoIncrement;
+    if (versioned && autoIncrement !== null && typeof autoIncrement !== "boolean") {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite column autoincrement status");
+    }
     return {
         cid: raw.cid,
         name: raw.name,
@@ -246,10 +250,95 @@ function decodeSchemaColumn(raw: unknown): SqliteSchemaColumn {
         defaultSql: raw.defaultSql,
         primaryKeyPosition: raw.primaryKeyPosition,
         hidden: raw.hidden,
+        ...(versioned ? {
+            collation: optionalSchemaDetailText(raw.collation, budget),
+            autoIncrement: typeof autoIncrement === "boolean" ? autoIncrement : null,
+        } : {}),
     };
 }
 
-function decodeSchemaObject(raw: unknown): SqliteSchemaObject {
+type SchemaDetailBudget = { count: number; textBytes: number };
+
+function readSchemaDetailText(value: unknown, budget: SchemaDetailBudget): string {
+    if (!isMetadataText(value)) throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema detail");
+    budget.textBytes += utf8ByteLength(value);
+    return value;
+}
+
+function optionalSchemaDetailText(value: unknown, budget: SchemaDetailBudget): string | null {
+    return value === null ? null : readSchemaDetailText(value, budget);
+}
+
+function schemaDetailRows(value: unknown, budget: SchemaDetailBudget): unknown[] {
+    if (!Array.isArray(value) || budget.count + value.length > 16384) {
+        throw new IpcError("INVALID_RESPONSE", "SQLite schema response exceeds detail limit");
+    }
+    budget.count += value.length;
+    return value;
+}
+
+function decodeSchemaDetails(raw: Record<string, unknown>, budget: SchemaDetailBudget) {
+    if (typeof raw.requiresOriginalDdl !== "boolean") {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema DDL status");
+    }
+    const ddl = optionalSchemaDetailText(raw.ddl, budget);
+    if (raw.requiresOriginalDdl !== (ddl !== null)) {
+        throw new IpcError("INVALID_RESPONSE", "Inconsistent SQLite schema DDL status");
+    }
+    const options = raw.tableOptions;
+    const metadata = raw.index;
+    if (!(options === null || (isRecord(options) &&
+        typeof options.strict === "boolean" && typeof options.withoutRowid === "boolean")) ||
+        !(metadata === null || (isRecord(metadata) &&
+            typeof metadata.unique === "boolean" && typeof metadata.partial === "boolean"))) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite table or index metadata");
+    }
+    if ((options !== null) !== (raw.kind === "table") ||
+        (metadata !== null) !== (raw.kind === "index")) {
+        throw new IpcError("INVALID_RESPONSE", "Unexpected SQLite table or index metadata");
+    }
+    const tableOptions = options === null ? null : {
+        tableType: readSchemaDetailText(options.tableType, budget),
+        strict: options.strict === true,
+        withoutRowid: options.withoutRowid === true,
+    };
+    const foreignKeys = schemaDetailRows(raw.foreignKeys, budget).map(key => {
+        if (!isRecord(key) || !isNonNegativeSafeInt(key.id) || !isNonNegativeSafeInt(key.position)) {
+            throw new IpcError("INVALID_RESPONSE", "Invalid SQLite foreign key metadata");
+        }
+        return {
+            id: key.id,
+            position: key.position,
+            targetTable: readSchemaDetailText(key.targetTable, budget),
+            sourceColumn: readSchemaDetailText(key.sourceColumn, budget),
+            targetColumn: optionalSchemaDetailText(key.targetColumn, budget),
+            onUpdate: readSchemaDetailText(key.onUpdate, budget),
+            onDelete: readSchemaDetailText(key.onDelete, budget),
+            matchType: readSchemaDetailText(key.matchType, budget),
+        };
+    });
+    const index = metadata === null ? null : {
+        unique: metadata.unique === true,
+        partial: metadata.partial === true,
+        origin: readSchemaDetailText(metadata.origin, budget),
+        terms: schemaDetailRows(metadata.terms, budget).map(term => {
+            if (!isRecord(term) || !(isNonNegativeSafeInt(term.cid) || term.cid === -1 || term.cid === -2) ||
+                typeof term.descending !== "boolean" || typeof term.key !== "boolean") {
+                throw new IpcError("INVALID_RESPONSE", "Invalid SQLite index term");
+            }
+            return {
+                cid: term.cid,
+                column: optionalSchemaDetailText(term.column, budget),
+                collation: optionalSchemaDetailText(term.collation, budget),
+                descending: term.descending,
+                key: term.key,
+            };
+        }),
+    };
+    return { ddl, requiresOriginalDdl: raw.requiresOriginalDdl, tableOptions, index, foreignKeys };
+}
+
+function decodeSchemaObject(raw: unknown, budget: SchemaDetailBudget, versioned: boolean): SqliteSchemaObject {
     if (!isRecord(raw) ||
         !SCHEMA_OBJECT_KINDS.has(raw.kind as SqliteSchemaObjectKind) ||
         !isMetadataText(raw.name) ||
@@ -258,7 +347,7 @@ function decodeSchemaObject(raw: unknown): SqliteSchemaObject {
         raw.columns.length > MAX_COLUMNS_PER_OBJECT) {
         throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema object");
     }
-    const columns = raw.columns.map(decodeSchemaColumn);
+    const columns = raw.columns.map(column => decodeSchemaColumn(column, budget, versioned));
     if ((raw.kind === "index" || raw.kind === "trigger") && columns.length !== 0) {
         throw new IpcError("INVALID_RESPONSE", "Unexpected columns on SQLite schema object");
     }
@@ -267,6 +356,7 @@ function decodeSchemaObject(raw: unknown): SqliteSchemaObject {
         name: raw.name,
         tableName: raw.tableName,
         columns,
+        ...(versioned ? decodeSchemaDetails(raw, budget) : {}),
     };
 }
 
@@ -276,22 +366,36 @@ function decodeSchemaSnapshot(raw: unknown): SqliteSchemaSnapshot {
         throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema snapshot");
     }
     let columnCount = 0;
-    let textBytes = 0;
+    const schemaVersion = raw.schemaVersion;
+    if (schemaVersion !== undefined &&
+        (typeof schemaVersion !== "number" || !Number.isInteger(schemaVersion) ||
+            schemaVersion < -2147483648 || schemaVersion > 2147483647)) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite schema version");
+    }
+    const budget: SchemaDetailBudget = { count: 0, textBytes: 0 };
     const objects: SqliteSchemaObject[] = [];
     for (const entry of raw.objects) {
-        const object = decodeSchemaObject(entry);
+        const object = decodeSchemaObject(entry, budget, schemaVersion !== undefined);
         columnCount += object.columns.length;
-        textBytes += utf8ByteLength(object.name) + utf8ByteLength(object.tableName);
+        budget.textBytes += utf8ByteLength(object.name) + utf8ByteLength(object.tableName);
         for (const column of object.columns) {
-            textBytes += utf8ByteLength(column.name) + utf8ByteLength(column.declaredType);
-            if (column.defaultSql !== null) textBytes += utf8ByteLength(column.defaultSql);
+            budget.textBytes += utf8ByteLength(column.name) + utf8ByteLength(column.declaredType);
+            if (column.defaultSql !== null) budget.textBytes += utf8ByteLength(column.defaultSql);
         }
-        if (columnCount > MAX_SCHEMA_COLUMNS || textBytes > MAX_SCHEMA_TEXT_BYTES) {
+        if (columnCount > MAX_SCHEMA_COLUMNS || budget.textBytes > MAX_SCHEMA_TEXT_BYTES) {
             throw new IpcError("INVALID_RESPONSE", "SQLite schema response exceeds limits");
         }
         objects.push(object);
     }
-    return { schema: "main", objects };
+    return { schema: "main", objects, ...(schemaVersion === undefined ? {} : { schemaVersion }) };
+}
+
+function decodeCreateTablePlan(raw: unknown) {
+    if (!isRecord(raw) || !isMetadataText(raw.affectedObject) ||
+        typeof raw.sql !== "string" || utf8ByteLength(raw.sql) > 600 * 1024) {
+        throw new IpcError("INVALID_RESPONSE", "Invalid SQLite create table plan");
+    }
+    return { sql: raw.sql, affectedObject: raw.affectedObject };
 }
 
 // Rust's unit type is serialized as null by Tauri.
@@ -329,6 +433,8 @@ const RESPONSE_DECODERS: {
     list_sqlite_connections: decodeSqliteConnectionList,
     close_sqlite_connection: decodeVoid,
     get_sqlite_schema: decodeSchemaSnapshot,
+    plan_sqlite_create_table: decodeCreateTablePlan,
+    create_sqlite_table: decodeCreateTablePlan,
 };
 
 export async function invokeIpc<C extends IpcCommandName>(

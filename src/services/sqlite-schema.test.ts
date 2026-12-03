@@ -35,6 +35,34 @@ describe("SQLite schema IPC", () => {
         );
     });
 
+    it("retains versioned DDL and expression-index terms", async () => {
+        const result = {
+            schema: "main",
+            schemaVersion: 4,
+            objects: [{
+                ...snapshot.objects[1],
+                ddl: 'CREATE INDEX ix ON "a""b"(abs(id)) WHERE id > 0',
+                requiresOriginalDdl: true,
+                tableOptions: null,
+                foreignKeys: [],
+                index: {
+                    unique: false,
+                    origin: "c",
+                    partial: true,
+                    terms: [{ cid: -2, column: null, descending: false, collation: "BINARY", key: true }],
+                },
+            }],
+        };
+        mockedInvoke.mockResolvedValueOnce(result);
+        await expect(getSqliteSchema("sqlite-1")).resolves.toEqual(result);
+
+        mockedInvoke.mockResolvedValueOnce({
+            ...result,
+            objects: [{ ...result.objects[0], ddl: "x".repeat(65537) }],
+        });
+        await expect(getSqliteSchema("sqlite-1")).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    });
+
     it("retains generated columns and defaults", async () => {
         const generated = { ...column, name: "computed", hidden: 3, defaultSql: "'abc'" };
         mockedInvoke.mockResolvedValueOnce({

@@ -14,6 +14,7 @@ import {
   type DockApi,
 } from "@/lib/dock-layout";
 import { closeDataTab, openDataTab, removeRestoredDataTabs } from "@/lib/data-tabs";
+import { CreateTablePanel } from "@/components/schema-designer/CreateTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
 import { reconcileSqlTabs } from "@/lib/sql-tabs";
 import { useTheme } from "@/components/theme-provider";
@@ -52,11 +53,22 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
   const theme = useDockTheme();
   const components = useMemo(() => ({
     explorer: ({ containerApi }: IDockviewPanelProps) => <ExplorerSidebar onNewConnection={onNewConnection}
+      onCreateTable={connectionId => {
+        const id = `schema-create-${connectionId}`;
+        const existing = containerApi.getPanel(id);
+        if (existing) existing.api.setActive();
+        else containerApi.addPanel({
+          id, component: "create-table", tabComponent: "data-tab", title: "新建表",
+          params: { connectionId }, renderer: "always",
+          position: { referencePanel: "explorer", direction: "right" },
+        });
+      }}
       onOpenTable={(connectionId, schema, table) => openDataTab(containerApi, { kind: "table", connectionId, schema, table }, table)} />,
     welcome: () => <WelcomePanel />,
     results: ResultsPanel,
     "sql-editor": SqlEditorPanel,
     "data-result": DataResultPanel,
+    "create-table": CreateTablePanel,
   }), [onNewConnection]);
   const [api, setApi] = useState<DockApi | null>(null);
 
@@ -65,6 +77,9 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     restoreLayout(instance);
     reconcileSqlTabs(instance);
     removeRestoredDataTabs(instance);
+    for (const panel of [...instance.panels]) {
+      if (panel.id.startsWith("schema-create-")) instance.removePanel(panel);
+    }
     setApi(instance);
     onApiReady(instance);
   }

@@ -20,6 +20,7 @@ const GROUPS: ReadonlyArray<{ kind: SqliteSchemaObjectKind; title: string }> = [
 
 function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; onBrowse: () => void }) {
   const [menu, setMenu] = useState(false);
+  const [showDefinition, setShowDefinition] = useState(false);
   const browsable = object.kind === "table" && !object.name.toLowerCase().startsWith("sqlite_");
   return (
     <div>
@@ -49,6 +50,22 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
             {column.hidden !== 0 && <span className="text-[10px]">hidden:{column.hidden}</span>}
           </div>
         ))}
+        {object.ddl && (
+          <>
+            <Button size="xs" variant="ghost" aria-expanded={showDefinition}
+              onClick={() => setShowDefinition(!showDefinition)}>
+              {showDefinition ? "隐藏 DDL" : "查看 DDL"}
+            </Button>
+            {showDefinition && (
+              <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-background p-2 text-foreground">
+                {object.ddl}
+              </pre>
+            )}
+          </>
+        )}
+        {object.kind === "index" && object.ddl === null && (
+          <p className="py-1">SQLite 约束隐式创建的索引</p>
+        )}
       </div>
     </details>
     {menu && <div role="menu" className="ml-6 w-fit rounded border bg-popover p-1 shadow-sm">
@@ -63,10 +80,11 @@ function SchemaObjectNode({ object, onBrowse }: { object: SqliteSchemaObject; on
 
 interface ExplorerSidebarProps {
   onNewConnection: () => void;
+  onCreateTable?: (id: string) => void;
   onOpenTable?: (connectionId: string, schema: "main", table: string) => void;
 }
 
-export function ExplorerSidebar({ onNewConnection, onOpenTable }: ExplorerSidebarProps) {
+export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable }: ExplorerSidebarProps) {
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -141,6 +159,10 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable }: ExplorerSideba
         </div>
         {selected && (
           <div className="mt-3" key={selected.id}>
+            {onCreateTable && !selected.readOnly && (
+              <Button size="xs" variant="outline" className="mb-2"
+                onClick={() => onCreateTable(selected.id)}>新建表</Button>
+            )}
             <input
               className="mb-2 w-full rounded border bg-background px-2 py-1 text-xs"
               type="search"

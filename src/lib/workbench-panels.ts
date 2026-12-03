@@ -50,7 +50,7 @@ export function closeWorkbenchPanel(api: DockApi, id: WorkbenchPanelId): void {
 export function closeActiveWorkbenchPanel(api: DockApi): void {
   const panel = api.activePanel;
   if (!panel) return;
-  if (isDataTab(panel.id)) closeDataTab(api, panel.id);
+  if (isDataTab(panel.id) || panel.id.startsWith("schema-create-")) closeDataTab(api, panel.id);
   else api.removePanel(panel);
 }
 
