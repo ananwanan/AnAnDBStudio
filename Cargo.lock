@@ -105,6 +105,7 @@ dependencies = [
  "anandb-driver-pg",
  "anandb-driver-sqlite",
  "anandb-query",
+ "base64 0.23.1",
  "keyring",
  "rusqlite",
  "same-file",

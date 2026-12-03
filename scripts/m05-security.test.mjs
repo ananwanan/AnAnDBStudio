@@ -16,6 +16,7 @@ const commands = [
     "list_sqlite_connections",
     "close_sqlite_connection",
     "get_sqlite_schema",
+    "preview_sqlite_schema_sync",
     "plan_sqlite_create_table",
     "create_sqlite_table",
     "plan_sqlite_schema_change",
@@ -27,6 +28,8 @@ const commands = [
     "get_sqlite_result_page",
     "close_sqlite_result",
     "export_sqlite_selection",
+    "save_workbench_file",
+    "open_sql_document",
     "commit_sqlite_edit",
     "cancel_sqlite_edit",
     "pick_sqlite_tool_file",
@@ -57,7 +60,7 @@ test("only approved IPC commands are registered", () => {
 
     const registered = [
         ...handler[1].matchAll(
-            /commands::(?:app_info|connections|export|tools|remote)::(\w+)/g,
+            /commands::(?:app_info|connections|export|tools|remote|workbench_files|schema_compare)::(\w+)/g,
         ),
     ].map((match) => match[1]);
 

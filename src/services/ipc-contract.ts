@@ -1,5 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import type { FileKind, ToolFile, ToolTask } from "./tool-protocol";
+import type { SchemaSyncPreview } from "./schema-sync";
 import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
@@ -142,6 +143,8 @@ export interface SchemaChangePlan {
     definitionAfter: string | null;
 }
 
+export type WorkbenchFileFormat = "sql" | "svg" | "png";
+
 export type SchemaMigrationProgress =
     | { stage: "backup" | "applying"; completed: number; total: number }
     | { stage: "verifying" };
@@ -161,6 +164,9 @@ export interface IpcCommands extends RemoteCommands {
     start_sqlite_tool: { args: { id: string; payload: string; confirmed: boolean; timeoutMs: number }; result: string };
     list_sqlite_tools: { args: undefined; result: ToolTask[] };
     cancel_sqlite_tool: { args: { jobId: string }; result: void };
+    preview_sqlite_schema_sync: { args: { sourceId: string; targetId: string; includeIndexRemovals: boolean }; result: SchemaSyncPreview };
+    save_workbench_file: { args: { format: WorkbenchFileFormat; data: string }; result: boolean };
+    open_sql_document: { args: undefined; result: string | null };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };

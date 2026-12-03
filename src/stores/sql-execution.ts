@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { invokeIpc } from "@/services/ipc";
+import { HISTORY_LIMIT, initialHistoryMode, readHistory, storeHistoryMode, writeHistory, type HistoryEntry, type HistoryMode } from "./query-history";
 import type { QueryResult } from "@/services/query-protocol";
 export interface Execution {
   draftId: string;
@@ -13,9 +14,9 @@ export interface Execution {
   result: QueryResult | null;
   error: string | null;
 }
-export interface HistoryEntry { sql: string; connectionId: string; status: string; time: string }
-interface Snapshot { executions: Readonly<Record<string, Execution>>; selectedId: string | null; history: readonly HistoryEntry[] }
-let snapshot: Snapshot = { executions: {}, selectedId: null, history: [] };
+interface Snapshot { executions: Readonly<Record<string, Execution>>; selectedId: string | null; history: readonly HistoryEntry[]; historyMode: HistoryMode }
+const historyMode = initialHistoryMode();
+let snapshot: Snapshot = { executions: {}, selectedId: null, history: readHistory(historyMode), historyMode };
 const listeners = new Set<() => void>();
 function notify(next: Snapshot) { snapshot = next; listeners.forEach(fn => fn()); }
 function update(id: string, changes: Partial<Execution>) {
@@ -26,7 +27,25 @@ export function useSqlExecution() {
   return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => snapshot, () => snapshot);
 }
 export function selectExecution(id: string) { if (snapshot.executions[id]) notify({ ...snapshot, selectedId: id }); }
-export function clearQueryHistory() { notify({ ...snapshot, history: [] }); }
+export function clearQueryHistory() {
+  writeHistory(snapshot.historyMode, []);
+  notify({ ...snapshot, history: [] });
+}
+
+export function setQueryHistoryMode(mode: HistoryMode) {
+  if (mode === snapshot.historyMode) return;
+  storeHistoryMode(mode);
+  const history = mode === "disabled" ? [] : snapshot.history;
+  writeHistory(mode, history);
+  notify({ ...snapshot, history, historyMode: mode });
+}
+
+function recordHistory(entry: HistoryEntry) {
+  if (snapshot.historyMode === "disabled") return;
+  const history = [entry, ...snapshot.history].slice(0, HISTORY_LIMIT);
+  writeHistory(snapshot.historyMode, history);
+  notify({ ...snapshot, history });
+}
 export async function cancelExecution(id: string) {
   const item = snapshot.executions[id];
   if (!item?.running) return;
@@ -54,7 +73,10 @@ export async function executeSql(draftId: string, connectionId: string, sql: str
       if (job.id !== jobId) throw new Error("Query job identifier mismatch");
       if (job.result) {
         update(draftId, { result: job.result, running: false });
-        notify({ ...snapshot, history: [{ sql, connectionId, status: job.result.status, time: new Date().toISOString() }, ...snapshot.history].slice(0, 50) });
+        recordHistory({
+          sql, connectionId, status: job.result.status, time: new Date().toISOString(),
+          elapsedMs: job.result.elapsedMs, statementCount: job.result.statements.length,
+        });
         break;
       }
       await new Promise(resolve => setTimeout(resolve, 150));

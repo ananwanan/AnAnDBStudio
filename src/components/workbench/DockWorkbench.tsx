@@ -21,8 +21,11 @@ import { CreateTablePanel } from "@/components/schema-designer/CreateTablePanel"
 import { RemoteQueryPanel } from "@/components/remote-database/RemoteQueryPanel";
 import { RemoteTablePanel } from "@/components/remote-database/RemoteTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
+import { ErDiagramPanel } from "@/components/er-diagram/ErDiagramPanel";
+import { SchemaComparePanel } from "@/components/schema-compare/SchemaComparePanel";
 import { reconcileSqlTabs } from "@/lib/sql-tabs";
 import { useTheme } from "@/components/theme-provider";
+import { ActivityPanel } from "./ActivityPanel";
 import { ExplorerSidebar } from "./ExplorerSidebar";
 import { WelcomePanel } from "./WelcomePanel";
 import { ResultsPanel } from "./ResultsPanel";
@@ -91,10 +94,14 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
       }}
       onOpenTable={(connectionId, schema, table) => openDataTab(containerApi, { kind: "table", connectionId, schema, table }, table)} />,
     welcome: () => <WelcomePanel />,
+    activity: ActivityPanel,
     results: ResultsPanel,
     "sql-editor": SqlEditorPanel,
     "data-result": DataResultPanel,
     "sqlite-tools": SqliteToolsPanel,
+    "schema-compare": SchemaComparePanel,
+    "er-diagram": ({ containerApi }: IDockviewPanelProps) => <ErDiagramPanel
+      openDesigner={(connectionId, name) => openSqliteSchemaDesigner(containerApi, connectionId, { kind: "table", name })} />,
     "create-table": CreateTablePanel,
     "schema-designer": SchemaDesignerPanel,
     "remote-query": RemoteQueryPanel,

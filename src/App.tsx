@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { CommandPalette } from "@/components/workbench/CommandPalette";
+import { useWorkbenchPreferences } from "@/stores/workbench-preferences";
 import { AppHeader } from "@/components/workbench/AppHeader";
 import { NewConnectionDialog } from "@/components/workbench/NewConnectionDialog";
 import { DockWorkbench } from "@/components/workbench/DockWorkbench";
@@ -23,13 +25,15 @@ import { hasPendingEdits, protectEdits } from "@/lib/edit-lifecycle";
 import { EditLeavePrompt } from "@/components/data-browser/EditModal";
 
 const EMPTY_SNAPSHOT: PanelSnapshot = {
-  opened: { explorer: false, welcome: false, results: false },
+  opened: { explorer: false, welcome: false, results: false, "er-diagram": false, "schema-compare": false, activity: false },
   active: null,
 };
 
 export default function App() {
   const [dockApi, setDockApi] = useState<DockApi | null>(null);
   const [showConnectionDialog, setShowConnectionDialog] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const { language, commandShortcut } = useWorkbenchPreferences();
   const [queryError, setQueryError] = useState<string | null>(null);
   const [panelSnapshot, setPanelSnapshot] = useState<PanelSnapshot>(EMPTY_SNAPSHOT);
   const { selectedId } = useSqliteWorkspace();
@@ -82,6 +86,25 @@ export default function App() {
       setQueryError(error instanceof Error ? error.message : "无法创建查询标签。");
     }
   }, [dockApi, selectedId]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  useEffect(() => {
+    if (!dockApi || commandShortcut === "disabled" || showConnectionDialog) return;
+    function shortcut(event: KeyboardEvent) {
+      if (event.repeat || event.isComposing || event.altKey || (!event.ctrlKey && !event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      const matches = commandShortcut === "shift-p" ? key === "p" && event.shiftKey : key === "k" && !event.shiftKey;
+      if (matches) {
+        event.preventDefault();
+        setShowPalette(value => !value);
+      }
+    }
+    window.addEventListener("keydown", shortcut, true);
+    return () => window.removeEventListener("keydown", shortcut, true);
+  }, [dockApi, commandShortcut, showConnectionDialog]);
 
   useWorkbenchShortcuts(dockApi, handleNewQuery);
 
@@ -138,6 +161,7 @@ export default function App() {
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
       <AppHeader
         onNewConnection={openConnectionDialog}
+        onOpenPalette={() => setShowPalette(true)}
         onNewQuery={handleNewQuery}
         onRestoreQuery={handleRestoreQuery}
         canRestoreQuery={dockApi !== null && drafts.some((draft) => !dockApi.getPanel(draft.id))}
@@ -157,6 +181,8 @@ export default function App() {
       <EditLeavePrompt />
       <StatusBar />
       {showConnectionDialog && <NewConnectionDialog onClose={closeConnectionDialog} />}
+      {showPalette && dockApi && <CommandPalette api={dockApi} onClose={() => setShowPalette(false)}
+        onNewConnection={openConnectionDialog} onNewQuery={handleNewQuery} />}
     </div>
   );
 }

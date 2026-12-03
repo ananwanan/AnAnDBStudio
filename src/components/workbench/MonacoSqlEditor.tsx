@@ -15,13 +15,14 @@ interface MonacoSqlEditorProps {
   id: string;
   language?: string;
   value: string;
+  completionItems?: readonly string[];
   onChange: (value: string) => void;
   onRun?: (sql: string, offset: number) => void;
   onSelection?: (sql: string, offset: number) => void;
   error?: { offset: number; message: string } | null;
 }
 
-export function MonacoSqlEditor({ id, language = "sql", value, onChange, onRun, onSelection, error }: MonacoSqlEditorProps) {
+export function MonacoSqlEditor({ id, language = "sql", value, onChange, onRun, onSelection, error, completionItems }: MonacoSqlEditorProps) {
   const container = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const model = useRef<monaco.editor.ITextModel | null>(null);
@@ -88,9 +89,32 @@ export function MonacoSqlEditor({ id, language = "sql", value, onChange, onRun, 
 
   useEffect(() => {
     if (model.current && model.current.getValue() !== value) {
-      model.current.setValue(value);
+      const instance = editor.current;
+      if (!instance) return;
+      instance.pushUndoStop();
+      instance.executeEdits("anandb.sql-tools", [{ range: model.current.getFullModelRange(), text: value }]);
+      instance.pushUndoStop();
     }
   }, [value]);
+
+  useEffect(() => {
+    const textModel = model.current;
+    if (!textModel || !completionItems?.length) return;
+    // Completion inserts only bare word identifiers. Quoted or otherwise special
+    // identifiers remain editable as written by their database operator.
+    const names = [...new Set(completionItems.filter(name => /^[a-z_][a-z_0-9]*$/i.test(name)))].slice(0, 4_096);
+    const provider = monaco.languages.registerCompletionItemProvider(textModel.getLanguageId(), {
+      provideCompletionItems(current, position) {
+        if (current !== textModel) return { suggestions: [] };
+        const word = current.getWordUntilPosition(position);
+        const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+        return { suggestions: names.map(name => ({
+          label: name, kind: monaco.languages.CompletionItemKind.Field, insertText: name, range,
+        })) };
+      },
+    });
+    return () => provider.dispose();
+  }, [id, language, completionItems]);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
