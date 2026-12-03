@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import {
   ChevronRight, Database, FolderTree, KeyRound, LoaderCircle,
-  LockKeyhole, LockKeyholeOpen, Plus, RefreshCw, Table2, Trash2,
+  LockKeyhole, LockKeyholeOpen, Plus, RefreshCw, Star, Table2, Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -10,6 +10,8 @@ import {
   dismissSqliteError, refreshSqliteSchema, removeSqliteConnection,
   selectSqliteConnection, switchSqliteConnectionMode, useSqliteWorkspace,
 } from "@/stores/sqlite-workspace";
+
+import { organizeConnection, useConnectionOrganization } from "@/stores/connection-organization";
 
 const GROUPS: ReadonlyArray<{ kind: SqliteSchemaObjectKind; title: string }> = [
   { kind: "table", title: "Tables" },
@@ -115,6 +117,15 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [groupDraft, setGroupDraft] = useState<string | null>(null);
+  const organization = useConnectionOrganization(workspace.connections);
+  const groups = new Map<string, typeof workspace.connections[number][]>();
+  for (const connection of workspace.connections) {
+    const group = organization(connection.id).group;
+    const members = groups.get(group) ?? [];
+    members.push(connection);
+    groups.set(group, members);
+  }
   const selected = workspace.connections.find((connection) => connection.id === workspace.selectedId);
   const schema = selected ? workspace.schemas[selected.id] : undefined;
   const objects = schema?.status === "ready" ? schema.snapshot.objects : [];
@@ -150,20 +161,29 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
           </div>
         )}
         <div className="space-y-1">
-          {workspace.connections.map((connection) => (
+          {[...groups].sort(([left], [right]) => left.localeCompare(right)).map(([group, members]) => (
+            <section key={group} aria-label={group || "未分组连接"} className="space-y-1">
+              {group && <h3 className="break-words py-1 text-xs font-medium text-muted-foreground">{group}</h3>}
+              {members.sort((left, right) => Number(organization(right.id).favorite) - Number(organization(left.id).favorite)).map(connection => (
             <div key={connection.id} className="rounded border border-border/60">
               <div className="flex items-center gap-1 p-1">
                 <button
                   type="button"
                   title={connection.path}
                   aria-pressed={workspace.selectedId === connection.id}
-                  onClick={() => { selectSqliteConnection(connection.id); setFilter(""); }}
+                  onClick={() => { selectSqliteConnection(connection.id); setFilter(""); setGroupDraft(null); }}
                   className={`flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-1 text-left text-xs hover:bg-muted ${workspace.selectedId === connection.id ? "bg-muted font-semibold" : ""}`}
                 >
                   <Database className="size-3.5 shrink-0" />
                   <span className="truncate">{connection.path.split(/[/\\]/).pop() || connection.path}</span>
                   {connection.readOnly && <span className="shrink-0 text-[10px] text-muted-foreground">RO</span>}
                 </button>
+                <Button size="icon-xs" variant="ghost" aria-label={organization(connection.id).favorite ? "取消连接收藏" : "收藏连接"}
+                  aria-pressed={organization(connection.id).favorite}
+                  onClick={() => void organizeConnection(connection.path, { favorite: !organization(connection.id).favorite })
+                    .catch(error => setBrowseError(error instanceof Error ? error.message : "无法保存连接收藏。"))}>
+                  <Star className={`size-3.5 ${organization(connection.id).favorite ? "fill-amber-400 text-amber-500" : ""}`} />
+                </Button>
                 <Button
                   size="icon-xs" variant="ghost" title="刷新 Schema" aria-label={`刷新 ${connection.path}`}
                   disabled={workspace.closingIds.includes(connection.id)}
@@ -182,10 +202,25 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
                 ><Trash2 className="size-3.5" /></Button>
               </div>
             </div>
+              ))}
+            </section>
           ))}
         </div>
         {selected && (
           <div className="mt-3" key={selected.id}>
+            {groupDraft === null ? (
+              <Button size="xs" variant="ghost" className="mb-2" onClick={() => setGroupDraft(organization(selected.id).group)}>连接分组</Button>
+            ) : <form className="mb-2 flex flex-wrap items-center gap-1" onSubmit={event => {
+              event.preventDefault();
+              void organizeConnection(selected.path, { group: groupDraft }).then(() => setGroupDraft(null))
+                .catch(error => setBrowseError(error instanceof Error ? error.message : "无法保存连接分组。"));
+            }}>
+              <input value={groupDraft} maxLength={40} aria-label="连接分组名称" placeholder="分组名称" autoFocus
+                className="min-w-20 flex-1 rounded border bg-background px-2 py-1 text-xs"
+                onChange={event => setGroupDraft(event.target.value)} />
+              <Button type="submit" size="xs" variant="outline">保存</Button>
+              <Button type="button" size="xs" variant="ghost" onClick={() => setGroupDraft(null)}>取消</Button>
+            </form>}
             {onCreateTable && !selected.readOnly && (
               <Button size="xs" variant="outline" className="mb-2"
                 onClick={() => onCreateTable(selected.id)}>新建表</Button>
