@@ -16,3 +16,7 @@ export type {
 export function getSqliteSchema(id: string) {
     return invokeIpc("get_sqlite_schema", { id });
 }
+
+export function getSqliteTableDependencies(id: string, table: string) {
+    return invokeIpc("get_sqlite_table_dependencies", { id, table });
+}
