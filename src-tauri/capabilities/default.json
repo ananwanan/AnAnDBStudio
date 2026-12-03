@@ -7,6 +7,10 @@
   ],
   "permissions": [
     "allow-get-app-info",
+    "allow-get-app-update-status",
+    "allow-check-app-update",
+    "allow-download-app-update",
+    "allow-install-app-update",
     "allow-check-ipc-protocol",
     "allow-open-sqlite-connection",
     "allow-list-sqlite-connections",

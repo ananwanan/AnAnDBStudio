@@ -1,6 +1,7 @@
 
 import { Database, FileCode2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AboutButton } from "@/components/app-info/AboutButton";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { RotateCcw } from "lucide-react";
 import {
@@ -12,7 +13,7 @@ import {
 
 import type { ActivePanelKind, WorkbenchPanelId } from "@/lib/workbench-panels";
 
-const menus = ["文件", "编辑", "视图", "工具", "帮助"];
+const menus = ["文件", "编辑", "视图", "工具"];
 
 interface AppHeaderProps {
     onNewConnection: () => void;
@@ -47,7 +48,10 @@ export function AppHeader({
                     </span>
                 </div>
 
-                <ThemeSwitcher />
+                <div className="flex items-center gap-2">
+                    <AboutButton />
+                    <ThemeSwitcher />
+                </div>
             </div>
 
             <div className="flex h-9 items-center gap-5 border-t px-4">

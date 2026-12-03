@@ -198,6 +198,20 @@ impl ConnectionManager {
             .map_err(browse_error)
     }
 
+    /// Drain the registry without holding its lock during worker shutdown.
+    pub(crate) fn close_all(&self) -> bool {
+        let entries = if let Ok(mut entries) = self.connections.lock() {
+            std::mem::take(&mut *entries)
+        } else {
+            return false;
+        };
+        let mut succeeded = true;
+        for entry in entries.into_values() {
+            succeeded &= entry.worker.close().is_ok();
+        }
+        succeeded
+    }
+
     /// Removes the connection from the registry before closing its handle.
     /// An unknown or already-closed identifier is a distinct error.
     pub fn close(&self, id: String) -> Result<(), AppError> {

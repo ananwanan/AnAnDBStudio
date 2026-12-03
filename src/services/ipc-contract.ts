@@ -1,3 +1,4 @@
+import type { Channel } from "@tauri-apps/api/core";
 import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
@@ -88,7 +89,26 @@ export interface SqliteCreateTablePlan {
     affectedObject: string;
 }
 
+export interface UpdateStatus {
+    enabled: boolean;
+    channel: "stable";
+}
+
+export interface AvailableUpdate {
+    version: string;
+    notes: string | null;
+}
+
+export interface UpdateProgress {
+    downloaded: number;
+    total: number | null;
+}
+
 export interface IpcCommands {
+    get_app_update_status: { args: undefined; result: UpdateStatus };
+    check_app_update: { args: undefined; result: AvailableUpdate | null };
+    download_app_update: { args: { version: string; progress: Channel<UpdateProgress> }; result: void };
+    install_app_update: { args: { version: string }; result: void };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };
