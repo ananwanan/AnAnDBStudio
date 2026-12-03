@@ -6,6 +6,7 @@ use std::fmt;
 
 pub const MAX_SQL_BYTES: usize = 256 * 1024;
 pub const MAX_CELL_BYTES: usize = 64 * 1024;
+pub const MAX_ROW_BYTES: usize = 512 * 1024;
 pub const MAX_PAGE_ROWS: u16 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

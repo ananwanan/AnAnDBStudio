@@ -8,12 +8,13 @@ pub use export::ExportFormat;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 
-use anandb_core::{DatabaseError, DatabaseValue, ErrorKind, MAX_PAGE_ROWS, QueryColumn, QuerySink};
+use anandb_core::{
+    DatabaseError, DatabaseValue, ErrorKind, MAX_PAGE_ROWS, MAX_ROW_BYTES, QueryColumn, QuerySink,
+};
 use serde::Serialize;
 
 const MAX_CAPTURE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024;
-const MAX_ROW_BYTES: usize = 512 * 1024;
 const MAX_ROWS: usize = 250_000;
 const MAX_SETS: usize = 32;
 const MAX_COLUMNS: usize = 2048;

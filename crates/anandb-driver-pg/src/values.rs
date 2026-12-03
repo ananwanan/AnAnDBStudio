@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use anandb_core::{DatabaseError, DatabaseValue, MAX_CELL_BYTES};
+use anandb_core::{DatabaseError, DatabaseValue, MAX_CELL_BYTES, MAX_ROW_BYTES};
 use chrono::{Days, NaiveDate};
 use serde_json::json;
 use tokio_postgres::Row;
@@ -21,20 +21,44 @@ impl<'a> FromSql<'a> for Raw<'a> {
 }
 
 pub fn decode_row(row: &Row) -> Result<Vec<DatabaseValue>, DatabaseError> {
+    let mut bytes = 0;
     row.columns()
         .iter()
         .enumerate()
         .map(|(index, column)| {
             let value: Option<Raw<'_>> = row.try_get(index).map_err(query_error)?;
-            match value {
-                Some(Raw(raw)) if raw.len() > MAX_CELL_BYTES => Err(DatabaseError::limit(
-                    "PostgreSQL cell exceeds the capture limit",
-                )),
-                Some(Raw(raw)) => Ok(decode(column.type_(), raw, 0)),
-                None => Ok(DatabaseValue::Null),
+            let cell = match value {
+                Some(Raw(raw)) if raw.len() > MAX_CELL_BYTES => {
+                    return Err(DatabaseError::limit(
+                        "PostgreSQL cell exceeds the capture limit",
+                    ));
+                }
+                Some(Raw(raw)) => decode(column.type_(), raw, 0),
+                None => DatabaseValue::Null,
+            };
+            bytes += value_length(&cell) + 32;
+            if bytes > MAX_ROW_BYTES {
+                return Err(DatabaseError::limit(
+                    "PostgreSQL row exceeds the capture limit",
+                ));
             }
+            Ok(cell)
         })
         .collect()
+}
+
+fn value_length(value: &DatabaseValue) -> usize {
+    match value {
+        DatabaseValue::Null | DatabaseValue::Boolean(_) => 0,
+        DatabaseValue::Integer(value)
+        | DatabaseValue::UnsignedInteger(value)
+        | DatabaseValue::Decimal(value)
+        | DatabaseValue::Real(value)
+        | DatabaseValue::Text(value)
+        | DatabaseValue::Binary(value)
+        | DatabaseValue::EngineText(value)
+        | DatabaseValue::Opaque(value) => value.len(),
+    }
 }
 
 fn decode(kind: &Type, raw: &[u8], depth: usize) -> DatabaseValue {
@@ -83,6 +107,7 @@ fn typed_value(kind: &Type, raw: &[u8], depth: usize) -> Option<DatabaseValue> {
             .map(Value::EngineText),
         Type::DATE => date(i32::from_be_bytes(array(raw)?)).map(Value::EngineText),
         Type::TIME => time(i64::from_be_bytes(array(raw)?)).map(Value::EngineText),
+        Type::TIMETZ if raw.len() == 12 => time_with_offset(raw).map(Value::EngineText),
         Type::TIMESTAMP | Type::TIMESTAMPTZ => {
             timestamp(i64::from_be_bytes(array(raw)?), *kind == Type::TIMESTAMPTZ)
                 .map(Value::EngineText)
@@ -244,6 +269,26 @@ fn time(micros: i64) -> Option<String> {
     ))
 }
 
+fn time_with_offset(raw: &[u8]) -> Option<String> {
+    let local = time(i64::from_be_bytes(array(raw.get(..8)?)?))?;
+    let west = i32::from_be_bytes(array(raw.get(8..)?)?).checked_neg()?;
+    let sign = if west < 0 { '-' } else { '+' };
+    let seconds = west.unsigned_abs();
+    if seconds >= 24 * 3600 {
+        return None;
+    }
+    let tail = seconds % 60;
+    let mut result = format!(
+        "{local}{sign}{:02}:{:02}",
+        seconds / 3600,
+        (seconds / 60) % 60
+    );
+    if tail != 0 {
+        result.push_str(&format!(":{tail:02}"));
+    }
+    Some(result)
+}
+
 fn timestamp(micros: i64, with_zone: bool) -> Option<String> {
     match micros {
         i64::MIN => Some("-infinity".into()),
@@ -277,5 +322,14 @@ mod tests {
             Some("1999-12-31 23:59:59.999999+00:00")
         );
         assert_eq!(date(i32::MAX).as_deref(), Some("infinity"));
+    }
+    #[test]
+    fn retains_seconds_and_direction_in_time_offsets() {
+        let mut input = 86_400_000_000_i64.to_be_bytes().to_vec();
+        input.extend((-20_701_i32).to_be_bytes());
+        assert_eq!(
+            time_with_offset(&input).as_deref(),
+            Some("24:00:00.000000+05:45:01")
+        );
     }
 }

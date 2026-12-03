@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use anandb_core::{
     BrowseRequest, ConnectionConfig, DatabaseCapabilities, DatabaseConnection, DatabaseError,
-    DatabaseInfo, DatabaseValue, Dialect, ErrorKind, MAX_CELL_BYTES, QueryCancellation,
-    QueryColumn, QueryRequest, QuerySink, SchemaObjectKind, SchemaSnapshot,
+    DatabaseInfo, DatabaseValue, Dialect, ErrorKind, MAX_CELL_BYTES, MAX_ROW_BYTES,
+    QueryCancellation, QueryColumn, QueryRequest, QuerySink, SchemaObjectKind, SchemaSnapshot,
 };
 use futures_util::{TryStreamExt, pin_mut};
 use postgres_native_tls::MakeTlsConnector;
@@ -394,13 +394,20 @@ async fn run_script(
                 )
             }
             SimpleQueryMessage::Row(row) => {
+                let mut bytes = 0;
                 let values = (0..row.len())
-                    .map(|index| match row.try_get(index).map_err(query_error)? {
-                        Some(value) if value.len() > MAX_CELL_BYTES => Err(DatabaseError::limit(
-                            "PostgreSQL text cell exceeds the capture limit",
-                        )),
-                        Some(value) => Ok(DatabaseValue::EngineText(value.to_owned())),
-                        None => Ok(DatabaseValue::Null),
+                    .map(|index| {
+                        let value = row.try_get(index).map_err(query_error)?;
+                        let length = value.map_or(0, str::len);
+                        bytes += length + 32;
+                        if length > MAX_CELL_BYTES || bytes > MAX_ROW_BYTES {
+                            return Err(DatabaseError::limit(
+                                "PostgreSQL script row exceeds the capture limit",
+                            ));
+                        }
+                        Ok(value.map_or(DatabaseValue::Null, |value| {
+                            DatabaseValue::EngineText(value.to_owned())
+                        }))
                     })
                     .collect::<Result<Vec<_>, _>>();
                 values.and_then(|values| sink.row(values))
