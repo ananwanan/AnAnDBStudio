@@ -64,7 +64,7 @@ export function openDataTab(api: DockApi, source: DataTabSource, title: string) 
 }
 
 export function removeRestoredDataTabs(api: DockApi) {
-  for (const panel of [...api.panels]) {
+  for (const panel of api.panels.slice()) {
     if (isDataTab(panel.id)) api.removePanel(panel);
   }
 }

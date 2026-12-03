@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_USER: anandb_test
+      POSTGRES_PASSWORD: anandb_fixture_password
+      POSTGRES_DB: anandb_test
+    ports:
+      - "127.0.0.1:15432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "anandb_test", "-d", "anandb_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  mysql:
+    image: mysql:8.4.7
+    environment:
+      MYSQL_ROOT_PASSWORD: root_fixture_password
+      MYSQL_USER: anandb_test
+      MYSQL_PASSWORD: anandb_fixture_password
+      MYSQL_DATABASE: anandb_test
+    ports:
+      - "127.0.0.1:13306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  mariadb:
+    image: mariadb:11.4.10
+    environment:
+      MARIADB_ROOT_PASSWORD: root_fixture_password
+      MARIADB_USER: anandb_test
+      MARIADB_PASSWORD: anandb_fixture_password
+      MARIADB_DATABASE: anandb_test
+    ports:
+      - "127.0.0.1:13307:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 45

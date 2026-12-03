@@ -77,7 +77,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     restoreLayout(instance);
     reconcileSqlTabs(instance);
     removeRestoredDataTabs(instance);
-    for (const panel of [...instance.panels]) {
+    for (const panel of instance.panels.slice()) {
       if (panel.id.startsWith("schema-create-")) instance.removePanel(panel);
     }
     setApi(instance);

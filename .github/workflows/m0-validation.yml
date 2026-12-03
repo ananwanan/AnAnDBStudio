@@ -1,4 +1,4 @@
-name: M0 validation
+name: Development validation
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [windows-2022, ubuntu-24.04, macos-15]
 
     steps:
       - name: Checkout
@@ -32,7 +32,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
 
       - name: Install Rust stable
@@ -55,11 +55,14 @@ jobs:
       - name: Type-check frontend
         run: pnpm typecheck
       
+      - name: Lint frontend
+        run: pnpm lint
+
       - name: Test frontend
         run: pnpm test
 
       - name: Audit IPC security boundary
-        run: node --test scripts/m05-security.test.mjs
+        run: node --test scripts/m05-security.test.mjs scripts/release/check-release.mjs
 
       - name: Build frontend
         run: pnpm build
@@ -68,7 +71,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Lint Rust
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Test Rust workspace
         run: cargo test --workspace --locked
@@ -81,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [windows-2022, ubuntu-24.04, macos-15]
 
     steps:
       - name: Checkout
@@ -95,7 +98,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
 
       - name: Install Rust
@@ -127,10 +130,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          if (-not (Test-Path target/release/anandbstudio.exe)) {
+          if (-not (Test-Path target/release/anandb.exe)) {
             throw "Release executable missing"
           }
 
-      - name: Verify Linux executable
-        if: runner.os == 'Linux'
-        run: test -x target/release/anandbstudio
+      - name: Verify Unix executable
+        if: runner.os != 'Windows'
+        run: test -x target/release/anandb
