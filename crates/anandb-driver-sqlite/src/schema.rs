@@ -10,6 +10,7 @@ use crate::SqliteError;
 pub const MAX_SCHEMA_OBJECTS: usize = 2048;
 pub const MAX_COLUMNS_PER_OBJECT: usize = 2048;
 pub const MAX_SCHEMA_COLUMNS: usize = 16384;
+const MAX_SCHEMA_DETAILS: usize = 16384;
 pub const MAX_METADATA_TEXT_BYTES: usize = 65536;
 pub const MAX_SCHEMA_TEXT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -41,14 +42,63 @@ pub struct SchemaObject {
     pub kind: SchemaObjectKind,
     pub name: String,
     pub table_name: String,
-    /// Only table/view objects have column metadata in M1.3.
+    /// SQLite stores NULL for implicit indexes.
+    pub ddl: Option<String>,
+    /// The original DDL is required to round-trip expressions and constraints.
+    pub requires_original_ddl: bool,
+    pub table_options: Option<TableOptions>,
+    pub index: Option<SchemaIndex>,
+    pub foreign_keys: Vec<ForeignKeyColumn>,
+    /// Only table and view objects have column metadata.
     pub columns: Vec<SchemaColumn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableOptions {
+    pub table_type: String,
+    pub strict: bool,
+    pub without_rowid: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignKeyColumn {
+    pub id: i64,
+    pub position: i64,
+    pub target_table: String,
+    pub source_column: String,
+    pub target_column: Option<String>,
+    pub on_update: String,
+    pub on_delete: String,
+    pub match_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaIndex {
+    pub unique: bool,
+    pub origin: String,
+    pub partial: bool,
+    pub terms: Vec<IndexTerm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexTerm {
+    /// SQLite uses -1 for rowid and -2 for expressions.
+    pub cid: i64,
+    pub column: Option<String>,
+    pub descending: bool,
+    pub collation: Option<String>,
+    pub key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchemaSnapshot {
     pub schema: String,
+    pub schema_version: i64,
     pub objects: Vec<SchemaObject>,
 }
 
@@ -64,17 +114,108 @@ fn check_text(value: &str, used: &mut usize) -> Result<(), SqliteError> {
     Ok(())
 }
 
+fn read_foreign_keys(
+    connection: &Connection,
+    table: &str,
+    text_bytes: &mut usize,
+    details: &mut usize,
+) -> Result<Vec<ForeignKeyColumn>, SqliteError> {
+    let mut statement = connection.prepare(
+        r#"SELECT id, seq, "table", "from", "to", on_update, on_delete, "match"
+         FROM pragma_foreign_key_list(?1, 'main') ORDER BY id, seq"#,
+    )?;
+    let mut rows = statement.query([table])?;
+    let mut keys = Vec::new();
+    while let Some(row) = rows.next()? {
+        count_detail(details)?;
+        let key = ForeignKeyColumn {
+            id: row.get(0)?,
+            position: row.get(1)?,
+            target_table: row.get(2)?,
+            source_column: row.get(3)?,
+            target_column: row.get(4)?,
+            on_update: row.get(5)?,
+            on_delete: row.get(6)?,
+            match_type: row.get(7)?,
+        };
+        for value in [
+            key.target_table.as_str(),
+            &key.source_column,
+            key.target_column.as_deref().unwrap_or_default(),
+            &key.on_update,
+            &key.on_delete,
+            &key.match_type,
+        ] {
+            check_text(value, text_bytes)?;
+        }
+        keys.push(key);
+    }
+    Ok(keys)
+}
+
+fn read_index(
+    connection: &Connection,
+    object: &SchemaObject,
+    text_bytes: &mut usize,
+    details: &mut usize,
+) -> Result<SchemaIndex, SqliteError> {
+    let mut index = connection.query_row(
+        r#"SELECT "unique", origin, partial FROM pragma_index_list(?1, 'main') WHERE name = ?2"#,
+        rusqlite::params![object.table_name, object.name],
+        |row| {
+            Ok(SchemaIndex {
+                unique: row.get(0)?,
+                origin: row.get(1)?,
+                partial: row.get(2)?,
+                terms: Vec::new(),
+            })
+        },
+    )?;
+    check_text(&index.origin, text_bytes)?;
+    let mut statement = connection.prepare(
+        r#"SELECT cid, name, "desc", coll, "key"
+         FROM pragma_index_xinfo(?1, 'main') ORDER BY seqno"#,
+    )?;
+    let mut rows = statement.query([&object.name])?;
+    while let Some(row) = rows.next()? {
+        count_detail(details)?;
+        let term = IndexTerm {
+            cid: row.get(0)?,
+            column: row.get(1)?,
+            descending: row.get(2)?,
+            collation: row.get(3)?,
+            key: row.get(4)?,
+        };
+        for value in [&term.column, &term.collation].into_iter().flatten() {
+            check_text(value, text_bytes)?;
+        }
+        index.terms.push(term);
+    }
+    Ok(index)
+}
+
+fn count_detail(details: &mut usize) -> Result<(), SqliteError> {
+    if *details == MAX_SCHEMA_DETAILS {
+        return Err(SqliteError::SchemaLimitExceeded(
+            "SQLite schema has too many index terms and foreign key columns",
+        ));
+    }
+    *details += 1;
+    Ok(())
+}
+
 pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnapshot, SqliteError> {
     // Keep object enumeration and per-table column discovery on one snapshot.
     // A DEFERRED read transaction also works for read-only SQLite handles.
     let transaction = connection.transaction().map_err(SqliteError::Database)?;
+    let schema_version = crate::browse::table::schema_version(&transaction)?;
     let mut objects = Vec::new();
     let mut text_bytes = 0usize;
 
     {
         let mut statement = transaction
             .prepare(
-                "SELECT type, name, tbl_name
+                "SELECT type, name, tbl_name, sql
                  FROM main.sqlite_schema
                  WHERE type IN ('table', 'view', 'index', 'trigger')
                  ORDER BY CASE type
@@ -107,10 +248,19 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
             let table_name: String = row.get(2).map_err(SqliteError::Database)?;
             check_text(&name, &mut text_bytes)?;
             check_text(&table_name, &mut text_bytes)?;
+            let ddl: Option<String> = row.get(3)?;
+            if let Some(value) = &ddl {
+                check_text(value, &mut text_bytes)?;
+            }
             objects.push(SchemaObject {
                 kind,
                 name,
                 table_name,
+                requires_original_ddl: ddl.is_some(),
+                ddl,
+                table_options: None,
+                index: None,
+                foreign_keys: Vec::new(),
                 columns: Vec::new(),
             });
         }
@@ -119,7 +269,34 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
     let mut total_columns = 0usize;
     // The table-valued PRAGMA accepts bound table names (including quotes).
     // The second parameter pins discovery to "main" rather than TEMP.
+    let mut details = 0;
     for object in &mut objects {
+        if object.kind == SchemaObjectKind::Index {
+            object.index = Some(read_index(
+                &transaction,
+                object,
+                &mut text_bytes,
+                &mut details,
+            )?);
+        }
+        if object.kind == SchemaObjectKind::Table {
+            let options = transaction.query_row(
+                "SELECT type, strict, wr FROM pragma_table_list(?1)
+                 WHERE schema = 'main' AND name = ?1",
+                [&object.name],
+                |row| {
+                    Ok(TableOptions {
+                        table_type: row.get(0)?,
+                        strict: row.get(1)?,
+                        without_rowid: row.get(2)?,
+                    })
+                },
+            )?;
+            check_text(&options.table_type, &mut text_bytes)?;
+            object.table_options = Some(options);
+            object.foreign_keys =
+                read_foreign_keys(&transaction, &object.name, &mut text_bytes, &mut details)?;
+        }
         if !matches!(
             object.kind,
             SchemaObjectKind::Table | SchemaObjectKind::View
@@ -170,6 +347,7 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
     Ok(SchemaSnapshot {
         schema: "main".to_owned(),
         objects,
+        schema_version,
     })
 }
 
@@ -276,6 +454,55 @@ mod tests {
             o.kind == SchemaObjectKind::Index && o.name.starts_with("sqlite_autoindex_")
         }));
         db.close().unwrap();
+    }
+
+    #[test]
+    fn retains_raw_definitions_and_dependency_metadata() {
+        let fixture = Fixture::new(
+            "CREATE TABLE parent (code TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+             CREATE TABLE child (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 code TEXT COLLATE NOCASE CHECK(length(code) > 0),
+                 FOREIGN KEY(code) REFERENCES parent ON DELETE CASCADE);
+             CREATE UNIQUE INDEX expression ON child(lower(code) DESC) WHERE code IS NOT NULL;",
+        );
+        let mut db = SqliteDatabase::open_existing(&fixture.file, OpenMode::ReadOnly).unwrap();
+        let snapshot = db.read_schema().unwrap();
+        assert_eq!(snapshot.schema_version, 3);
+        let parent = snapshot
+            .objects
+            .iter()
+            .find(|object| object.name == "parent")
+            .unwrap();
+        let options = parent.table_options.as_ref().unwrap();
+        assert!(options.strict && options.without_rowid);
+        let child = snapshot
+            .objects
+            .iter()
+            .find(|object| object.name == "child")
+            .unwrap();
+        assert!(child.requires_original_ddl);
+        let ddl = child.ddl.as_deref().unwrap();
+        assert!(ddl.contains("AUTOINCREMENT") && ddl.contains("COLLATE NOCASE CHECK"));
+        let key = &child.foreign_keys[0];
+        assert_eq!(key.target_table, "parent");
+        assert_eq!(key.target_column, None);
+        assert_eq!(key.on_delete, "CASCADE");
+        let index = snapshot
+            .objects
+            .iter()
+            .find(|object| object.name == "expression")
+            .unwrap();
+        let metadata = index.index.as_ref().unwrap();
+        assert!(metadata.partial && metadata.unique);
+        assert_eq!(metadata.terms[0].cid, -2);
+        assert!(metadata.terms[0].key && metadata.terms[0].descending);
+        assert!(
+            index
+                .ddl
+                .as_deref()
+                .unwrap()
+                .contains("WHERE code IS NOT NULL")
+        );
     }
 
     #[test]

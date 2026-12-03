@@ -32,11 +32,41 @@ export interface SqliteSchemaObject {
     readonly kind: SqliteSchemaObjectKind;
     readonly name: string;
     readonly tableName: string;
+    readonly ddl?: string | null;
+    readonly requiresOriginalDdl?: boolean;
+    readonly tableOptions?: {
+        readonly tableType: string;
+        readonly strict: boolean;
+        readonly withoutRowid: boolean;
+    } | null;
+    readonly foreignKeys?: readonly {
+        readonly id: number;
+        readonly position: number;
+        readonly targetTable: string;
+        readonly sourceColumn: string;
+        readonly targetColumn: string | null;
+        readonly onUpdate: string;
+        readonly onDelete: string;
+        readonly matchType: string;
+    }[];
+    readonly index?: {
+        readonly unique: boolean;
+        readonly origin: string;
+        readonly partial: boolean;
+        readonly terms: readonly {
+            readonly cid: number;
+            readonly column: string | null;
+            readonly descending: boolean;
+            readonly collation: string | null;
+            readonly key: boolean;
+        }[];
+    } | null;
     readonly columns: readonly SqliteSchemaColumn[];
 }
 
 export interface SqliteSchemaSnapshot {
     readonly schema: "main";
+    readonly schemaVersion?: number;
     readonly objects: readonly SqliteSchemaObject[];
 }
 
