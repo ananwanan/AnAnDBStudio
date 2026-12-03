@@ -52,6 +52,9 @@
     "allow-plan-mysql-ddl",
     "allow-apply-mysql-ddl",
     "allow-edit-mysql-table",
+    "allow-plan-postgres-ddl",
+    "allow-apply-postgres-ddl",
+    "allow-edit-postgres-table",
     "core:window:allow-destroy",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

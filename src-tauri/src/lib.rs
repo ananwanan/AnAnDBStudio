@@ -78,6 +78,9 @@ pub fn run() {
             commands::mysql::plan_mysql_ddl,
             commands::mysql::apply_mysql_ddl,
             commands::mysql::edit_mysql_table,
+            commands::postgres::plan_postgres_ddl,
+            commands::postgres::apply_postgres_ddl,
+            commands::postgres::edit_postgres_table,
         ])
         .build(tauri::generate_context!());
     match application {

@@ -55,6 +55,9 @@ const commands = [
     "plan_mysql_ddl",
     "apply_mysql_ddl",
     "edit_mysql_table",
+    "plan_postgres_ddl",
+    "apply_postgres_ddl",
+    "edit_postgres_table",
 ];
 
 test("only approved IPC commands are registered", () => {

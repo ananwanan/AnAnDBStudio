@@ -46,6 +46,9 @@ fn main() {
             "plan_mysql_ddl",
             "apply_mysql_ddl",
             "edit_mysql_table",
+            "plan_postgres_ddl",
+            "apply_postgres_ddl",
+            "edit_postgres_table",
         ]),
     ))
     .expect("failed to generate Tauri application permissions");
