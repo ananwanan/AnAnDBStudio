@@ -8,7 +8,7 @@ This document defines repository-wide instructions for coding agents and contrib
 - Product: **AnAnDB Studio**
 - Goal: a professional, cross-platform database management desktop application comparable in workflow ambition to Navicat and DBeaver.
 - Selected stack: **Tauri 2 + Rust (stable) + React + TypeScript + Vite**.
-- Drivers on the M5–M10 integration branch cover SQLite 3, PostgreSQL, MySQL, and MariaDB. Track supported operations and verification in `docs/DEVELOPMENT_PROGRESS.md`.
+- The integrated workbench covers SQLite 3, PostgreSQL, MySQL, and MariaDB. Track supported operations and verification in `docs/DEVELOPMENT_PROGRESS.md`.
 - Remote editable rows require driver-validated identities and original values. Keep SQLite, PostgreSQL and MySQL/MariaDB schema transaction boundaries explicit in preview and error handling.
 - Historical note: development began as documentation-only on 2026-11-07. As of 2026-11-08, M0 PRs #1–#5 were merged into `dev`; the M0 GUI/recovery checks were maintainer-reported passed, and integrated Windows/Ubuntu CI succeeded. SQLite M1.1–M1.3/M1.5 backend was integrated via PR #6, with all four jobs successful on [run 42483034461](https://github.com/ananwanan/AnAnDBStudio/actions/runs/42483034461). M1.4 dialog/explorer was merged via PR #7; the maintainer reports local tests and functional verification passed. Integrated M1 final-head CI and desktop acceptance still require review. M2.1 Monaco SQL tabs are implemented on `feat/m2.1-monaco-sql-tabs`; 2026-11-09 Windows/Ubuntu CI (run 42638572278) passed all 4 jobs; GUI acceptance remains pending. See `docs/acceptance/M1.md`.
 - `README.md` is the product/roadmap source of truth. Do not mark planned features as implemented without evidence.
@@ -57,8 +57,8 @@ Rust application services / query jobs
     ↓
 Database driver contracts
     ├── SQLite 3
-    ├── PostgreSQL (future)
-    └── MySQL / MariaDB (future)
+    ├── PostgreSQL
+    └── MySQL / MariaDB
 ```
 
 - **Core Rust crates must not depend on Tauri, React or WebView APIs.**
@@ -66,17 +66,17 @@ Database driver contracts
 - Frontend components must not have direct filesystem/database access outside explicitly authorized Tauri commands.
 - The driver layer owns SQL dialect specifics, connection handling, metadata, feature detection, and type mapping.
 - Use explicit driver capabilities (schema editing, transactions, explain plans, row identifiers, etc.) instead of broad assumptions.
-- Prefer narrow, composable interfaces over premature universal abstractions. SQLite remains the only real driver through M6.
+- Keep interfaces focused on capabilities shared by the implemented drivers.
 
-### Intended modules (create only when their milestone calls for them)
+### Repository modules
 
 - `src/` — React application: workbench, editor, grid, explorer, stores, services.
 - `src-tauri/` — desktop shell, permissions/capabilities, commands, state.
 - `crates/anandb-core/` — driver traits and common models.
 - `crates/anandb-query/` — query jobs, pagination, cancellation, result protocol.
-- `crates/anandb-schema/` — schema metadata and DDL models.
 - `crates/anandb-driver-sqlite/` — rusqlite implementation.
-- `crates/anandb-driver-pg/`, `crates/anandb-driver-mysql/` — future milestones.
+- `crates/anandb-driver-pg/` and `crates/anandb-driver-mysql/` — engine capabilities, typed queries, editable rows, and schema operations.
+- `crates/anandb-ssh/` and `crates/anandb-extensions/` — verified SSH tunnels and the built-in driver registry.
 - `tests/` and `docs/acceptance/` — regression and acceptance evidence.
 
 Never create empty placeholder crates just to match this diagram.
@@ -155,7 +155,7 @@ For milestone closeout, add or update `docs/acceptance/MX.md` with environment, 
 
 ## 8. Git and documentation conventions
 
-- Proposed workflow: `main` = accepted state; `dev` = integration; `feat/m0-*`, `feat/m1-*`, etc. = narrowly scoped feature branches.
+- Use `dev` for integration, `main` for promotion, and `feat/*` for focused feature branches. Record release acceptance separately.
 - Branches that do not yet exist must be created deliberately; do not assume they exist.
 - Do not force-push, rewrite public history, delete branches, merge PRs or publish releases unless expressly requested.
 - Use descriptive conventional-style commits: `docs: ...`, `feat: ...`, `fix: ...`, `test: ...`, `chore: ...`.
@@ -175,7 +175,9 @@ For milestone closeout, add or update `docs/acceptance/MX.md` with environment, 
 
 **M3 was merged into `dev` via PR #10.** See [M3 acceptance](docs/acceptance/M3.md) for verified and pending checks.
 
-**M4 is implemented on `feat/m4-data-editing` and awaits acceptance.** Keep grid drafts in memory and submit structured changes through the connection worker. Use one transaction per table, compare complete original rows by SQLite identity, and leave manual SQL transactions under the editor's control. Retain drafts when a save fails or its outcome is uncertain. See [M4 architecture](docs/architecture/M4-data-editing.md) and [M4 acceptance](docs/acceptance/M4.md) for limits and evidence. The v0.1.0 MVP target awaits sign-off.
+**M4 was merged into `dev` in PR #11.** Keep grid drafts in memory and submit structured changes through the connection worker. Use one transaction per table, compare complete original rows by SQLite identity, and leave manual SQL transactions under the editor's control. Retain drafts when a save fails or its outcome is uncertain. See [M4 architecture](docs/architecture/M4-data-editing.md) and [M4 acceptance](docs/acceptance/M4.md) for limits and evidence. See the pending validation record for the historical cancellation regression.
+
+**M5–M10 are integrated via `dev` and PR #12.** Track the scope of each driver, outstanding acceptance, and release checks in [development progress](docs/DEVELOPMENT_PROGRESS.md) and [pending validation](docs/PENDING_VALIDATION.md).
 
 **Historical M2 milestone acceptance:** M2 was integrated into `dev` via PRs #8 and #9. See [M2 acceptance](docs/acceptance/M2.md) for reported and automated evidence.
 
