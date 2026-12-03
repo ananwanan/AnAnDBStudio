@@ -1,6 +1,7 @@
 mod commands;
 mod connections;
 pub mod error;
+mod remote_connections;
 
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(connections::ConnectionManager::default()))
+        .manage(Arc::new(remote_connections::RemoteManager::default()))
         .invoke_handler(tauri::generate_handler![
             commands::app_info::get_app_info,
             commands::app_info::check_ipc_protocol,
@@ -27,6 +29,17 @@ pub fn run() {
             commands::export::export_sqlite_selection,
             commands::connections::commit_sqlite_edit,
             commands::connections::cancel_sqlite_edit,
+            commands::remote::open_remote_connection,
+            commands::remote::test_remote_connection,
+            commands::remote::list_remote_connections,
+            commands::remote::close_remote_connection,
+            commands::remote::get_remote_schema,
+            commands::remote::get_remote_definition,
+            commands::remote::start_remote_query,
+            commands::remote::poll_remote_query,
+            commands::remote::cancel_remote_query,
+            commands::remote::get_remote_result_page,
+            commands::remote::browse_remote_table,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

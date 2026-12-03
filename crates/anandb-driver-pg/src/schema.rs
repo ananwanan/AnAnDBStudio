@@ -197,7 +197,7 @@ pub async fn discover(client: &Client) -> Result<SchemaSnapshot, DatabaseError> 
             columns: Vec::new(),
             parent: read(&row, 5)?,
             foreign_keys: Vec::new(),
-                attributes: Default::default(),
+            attributes: Default::default(),
         };
         budget.texts([object.namespace.as_str(), &object.name])?;
         budget.texts(

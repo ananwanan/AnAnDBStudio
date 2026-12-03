@@ -11,8 +11,11 @@ pub const MAX_PAGE_ROWS: u16 = 100;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Dialect {
+    #[serde(rename = "postgresql")]
     PostgreSql,
+    #[serde(rename = "mysql")]
     MySql,
+    #[serde(rename = "mariadb")]
     MariaDb,
 }
 
@@ -264,6 +267,7 @@ pub enum ErrorKind {
     InvalidArgument,
     ConnectionFailed,
     Disconnected,
+    Busy,
     QueryFailed,
     Cancelled,
     TimedOut,

@@ -3,6 +3,7 @@
 mod schema;
 mod values;
 
+use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use anandb_core::{
 use futures_util::{TryStreamExt, pin_mut};
 use postgres_native_tls::MakeTlsConnector;
 use tokio::runtime::{Builder, Runtime};
+use tokio::task::AbortHandle;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::ErrorPosition;
 use tokio_postgres::types::ToSql;
@@ -23,6 +25,7 @@ const CANCELLATION_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub struct PostgresConnection {
     client: Client,
+    io: AbortHandle,
     runtime: Runtime,
     tls_connector: Option<MakeTlsConnector>,
     info: DatabaseInfo,
@@ -75,20 +78,20 @@ impl PostgresConnection {
             None
         };
         let runtime = runtime()?;
-        let (client, version) = runtime.block_on(async {
+        let (client, io, version) = runtime.block_on(async {
             tokio::time::timeout(timeout, async {
-                let client = if let Some(tls) = tls_connector.clone() {
+                let (client, io) = if let Some(tls) = tls_connector.clone() {
                     let (client, connection) = pg.connect(tls).await.map_err(connect_error)?;
-                    tokio::spawn(async move {
+                    let task = tokio::spawn(async move {
                         let _ = connection.await;
                     });
-                    client
+                    (client, task.abort_handle())
                 } else {
                     let (client, connection) = pg.connect(NoTls).await.map_err(connect_error)?;
-                    tokio::spawn(async move {
+                    let task = tokio::spawn(async move {
                         let _ = connection.await;
                     });
-                    client
+                    (client, task.abort_handle())
                 };
                 let version: String = client
                     .query_one("SHOW server_version", &[])
@@ -96,7 +99,7 @@ impl PostgresConnection {
                     .map_err(connect_error)?
                     .try_get(0)
                     .map_err(connect_error)?;
-                Ok((client, version))
+                Ok((client, io, version))
             })
             .await
             .map_err(|_| {
@@ -105,6 +108,7 @@ impl PostgresConnection {
         })?;
         Ok(Self {
             client,
+            io,
             runtime,
             tls_connector,
             info: DatabaseInfo {
@@ -136,7 +140,7 @@ impl DatabaseConnection for PostgresConnection {
     }
 
     fn is_closed(&self) -> bool {
-        self.client.is_closed()
+        self.io.is_finished() || self.client.is_closed()
     }
 
     fn query(
@@ -145,7 +149,7 @@ impl DatabaseConnection for PostgresConnection {
         sink: &mut dyn QuerySink,
     ) -> Result<(), DatabaseError> {
         request.validate()?;
-        self.runtime.block_on(async {
+        self.with_deadline(request.timeout_ms, async {
             if request.script {
                 run_script(&self.client, &request.sql, sink).await
             } else {
@@ -155,7 +159,7 @@ impl DatabaseConnection for PostgresConnection {
     }
 
     fn schema(&mut self) -> Result<SchemaSnapshot, DatabaseError> {
-        self.runtime.block_on(schema::discover(&self.client))
+        self.with_deadline(30_000, schema::discover(&self.client))
     }
 
     fn browse(
@@ -164,7 +168,7 @@ impl DatabaseConnection for PostgresConnection {
         sink: &mut dyn QuerySink,
     ) -> Result<(), DatabaseError> {
         request.validate()?;
-        self.runtime.block_on(async {
+        self.with_deadline(30_000, async {
             let (sql, value) = schema::browse_sql(&self.client, request).await?;
             let offset = request.offset as i64;
             let limit = i64::from(request.limit);
@@ -173,6 +177,29 @@ impl DatabaseConnection for PostgresConnection {
                 parameters.push(value);
             }
             run_typed(&self.client, &sql, &parameters, sink).await
+        })
+    }
+}
+
+impl PostgresConnection {
+    fn with_deadline<T>(
+        &self,
+        timeout_ms: u64,
+        future: impl Future<Output = Result<T, DatabaseError>>,
+    ) -> Result<T, DatabaseError> {
+        self.runtime.block_on(async {
+            match tokio::time::timeout(Duration::from_millis(timeout_ms), future).await {
+                Ok(result) => result,
+                Err(_) => {
+                    self.io.abort();
+                    // Drive the runtime until the transport task observes the abort.
+                    tokio::task::yield_now().await;
+                    Err(DatabaseError::new(
+                        ErrorKind::TimedOut,
+                        "PostgreSQL timed out. The session was closed; verify the outcome of any write.",
+                    ))
+                }
+            }
         })
     }
 }
@@ -241,8 +268,10 @@ async fn run_typed(
                 .err();
         }
     }
-    sink.finish(rows.rows_affected())?;
-    capture_error.map_or(Ok(()), Err)
+    if let Some(error) = capture_error {
+        return Err(error);
+    }
+    sink.finish(rows.rows_affected())
 }
 
 async fn run_script(

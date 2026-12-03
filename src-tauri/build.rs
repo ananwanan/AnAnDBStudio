@@ -18,6 +18,17 @@ fn main() {
             "export_sqlite_selection",
             "commit_sqlite_edit",
             "cancel_sqlite_edit",
+            "open_remote_connection",
+            "test_remote_connection",
+            "list_remote_connections",
+            "close_remote_connection",
+            "get_remote_schema",
+            "get_remote_definition",
+            "start_remote_query",
+            "poll_remote_query",
+            "cancel_remote_query",
+            "get_remote_result_page",
+            "browse_remote_table",
         ]),
     ))
     .expect("failed to generate Tauri application permissions");
