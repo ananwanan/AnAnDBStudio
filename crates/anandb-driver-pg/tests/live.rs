@@ -8,9 +8,11 @@ use anandb_core::{
 };
 use anandb_driver_pg::PostgresConnection;
 
+type CapturedStatement = (Vec<QueryColumn>, Vec<Vec<DatabaseValue>>, Option<u64>);
+
 #[derive(Default)]
 struct Capture {
-    frames: Vec<(Vec<QueryColumn>, Vec<Vec<DatabaseValue>>, Option<u64>)>,
+    frames: Vec<CapturedStatement>,
 }
 impl QuerySink for Capture {
     fn begin(&mut self, columns: Vec<QueryColumn>) -> Result<(), DatabaseError> {
