@@ -334,9 +334,8 @@ pub async fn browse_sql(
                 "PostgreSQL sort column does not exist",
             ));
         }
-        // Using text for arbitrary extension types avoids requiring a btree operator class.
         order.push(format!(
-            "{}::text {}",
+            "{} {}",
             identifier(&sort.column),
             if sort.descending { "DESC" } else { "ASC" }
         ));
