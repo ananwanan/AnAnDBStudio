@@ -22,8 +22,8 @@ const PANEL_CONFIG = {
 
 export function panelKind(id: string | undefined): ActivePanelKind {
   if (!id) return null;
-  if (isSqlPanelId(id)) return "query";
-  if (isDataTab(id)) return "data";
+  if (isSqlPanelId(id) || id.startsWith("remote-query-")) return "query";
+  if (isDataTab(id) || id.startsWith("remote-table-")) return "data";
   return PANEL_IDS.find((item) => item === id) ?? null;
 }
 
@@ -53,7 +53,7 @@ export function closeWorkbenchPanel(api: DockApi, id: WorkbenchPanelId): void {
 export function closeActiveWorkbenchPanel(api: DockApi): void {
   const panel = api.activePanel;
   if (!panel) return;
-  if (isDataTab(panel.id) || panel.id.startsWith("schema-create-") || panel.id.startsWith("schema-design-")) closeDataTab(api, panel.id);
+  if (isDataTab(panel.id) || /^(schema-create-|schema-design-|remote-table-)/.test(panel.id)) closeDataTab(api, panel.id);
   else api.removePanel(panel);
 }
 

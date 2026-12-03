@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Button } from "@/components/ui/button";
-import { browseRemoteTable, type RemoteBrowseRequest, type RemoteTablePage } from "@/services/remote-database";
+import { browseRemoteTable, type RemoteBrowseRequest, type RemoteSchemaObject, type RemoteTablePage } from "@/services/remote-database";
 import { useRemoteConnections } from "@/stores/remote-workspace";
+import { editMySqlTable } from "@/services/mysql-mutations";
+import { RemoteRowEditor, mysqlWritableType } from "./RemoteRowEditor";
 import { RemoteGrid } from "./RemoteGrid";
 
-export interface RemoteTablePanelParams { connectionId?: string; namespace?: string; table?: string }
+export interface RemoteTablePanelParams { connectionId?: string; namespace?: string; table?: string; object?: RemoteSchemaObject }
 
 const PAGE = 50;
 
-export function RemoteTablePanel({ params }: IDockviewPanelProps<RemoteTablePanelParams>) {
+export function RemoteTablePanel({ params, api }: IDockviewPanelProps<RemoteTablePanelParams>) {
   const id = params?.connectionId;
   const namespace = params?.namespace;
   const table = params?.table;
+  const object = params?.object;
   const connection = useRemoteConnections().find(item => item.id === id);
   const [history, setHistory] = useState([0]);
   const [sort, setSort] = useState("");
@@ -44,6 +47,11 @@ export function RemoteTablePanel({ params }: IDockviewPanelProps<RemoteTablePane
 
   if (!connection) return <p className="p-4">数据库连接已关闭。</p>;
   const rows = data?.result.rows.slice(0, PAGE) ?? [];
+  const editable = connection.connected && connection.info.capabilities.editableRows &&
+    connection.info.dialect !== "postgresql" && object?.kind === "table" && object.attributes?.engine === "InnoDB" &&
+    object.columns.some(column => column.primaryKeyPosition !== null) &&
+    (!data || (object.columns.length === data.columns.length &&
+      data.columns.every((column, index) => column.name === object.columns[index].name)));
   const hasMore = data && (data.result.rows.length > PAGE || data.result.nextOffset !== null);
 
   return <section className="flex h-full min-h-0 flex-col text-sm" aria-label="远程表数据">
@@ -74,6 +82,11 @@ export function RemoteTablePanel({ params }: IDockviewPanelProps<RemoteTablePane
       <span>{rows.length === 0 ? "无记录" : `${offset + 1}–${offset + rows.length}`}</span>
       {!connection.connected && <span>连接已断开</span>}
     </div>
+    {id && object && editable && <details className="shrink-0 border-y px-2 py-1">
+      <summary className="cursor-pointer">编辑数据</summary>
+      <RemoteRowEditor panelId={api.id} connection={id} object={object} rows={pending ? [] : rows} offset={offset}
+        saveChanges={editMySqlTable} columnType={mysqlWritableType} onCommitted={() => setRevision(previous => previous + 1)} />
+    </details>}
     {pending && <p role="status" className="p-2">读取中…</p>}
     {error && <p role="alert" className="p-2 text-destructive">{error}</p>}
     {data && !pending && <div className="min-h-0 flex-1"><RemoteGrid id={id ?? ""} columns={data.columns} rows={rows} offset={offset} /></div>}

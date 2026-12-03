@@ -103,8 +103,8 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
           panel.params.table === object.name);
         if (existing) existing.api.setActive();
         else containerApi.addPanel({
-          id: `remote-table-${crypto.randomUUID()}`, component: "remote-table", title: object.name,
-          params: { connectionId, namespace: object.namespace, table: object.name },
+          id: `remote-table-${crypto.randomUUID()}`, component: "remote-table", tabComponent: "data-tab", title: object.name,
+          params: { connectionId, namespace: object.namespace, table: object.name, object },
           position: { referencePanel: "explorer", direction: "right" },
         });
       }}
