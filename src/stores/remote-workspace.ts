@@ -1,3 +1,4 @@
+import { forgetRemoteCatalog } from "./remote-catalogs";
 import { useSyncExternalStore } from "react";
 import { closeRemoteConnection, listRemoteConnections, openRemoteConnection } from "@/services/remote-database";
 import type { RemoteConnection, RemoteConnectionRequest } from "@/services/remote-protocol";
@@ -35,6 +36,7 @@ export async function addRemoteConnection(request: RemoteConnectionRequest, ssh?
 
 export async function disconnectRemote(id: string) {
   await closeRemoteConnection(id);
+  forgetRemoteCatalog(id);
   publish(connections.filter(connection => connection.id !== id));
 }
 

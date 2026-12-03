@@ -24,10 +24,11 @@ import { MySqlDesigner } from "@/components/mysql/MySqlDesigner";
 import { RemoteTablePanel } from "@/components/remote-database/RemoteTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
 import { ErDiagramPanel } from "@/components/er-diagram/ErDiagramPanel";
-import { getRemoteSchema, type RemoteSchemaObject } from "@/services/remote-database";
+import { getRemoteSchema } from "@/services/remote-database";
 import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { notifyRemoteSchemaChanged, useRemoteConnections } from "@/stores/remote-workspace";
 import { SchemaComparePanel } from "@/components/schema-compare/SchemaComparePanel";
+import { openRemoteTablePanel } from "@/lib/remote-table-tabs";
 import { reconcileSqlTabs } from "@/lib/sql-tabs";
 import { useTheme } from "@/components/theme-provider";
 import { ActivityPanel } from "./ActivityPanel";
@@ -57,21 +58,6 @@ function useRemoteSchemaSources() {
       connection.info.database, connection.config.username]),
     load: () => getRemoteSchema(connection.id),
   })), [connections]);
-}
-
-function openRemoteTablePanel(api: DockApi, connectionId: string, object: RemoteSchemaObject) {
-  const existing = api.panels.find(panel => panel.id.startsWith("remote-table-") &&
-    panel.params?.connectionId === connectionId && panel.params.namespace === object.namespace &&
-    panel.params.table === object.name);
-  if (existing) {
-    existing.api.setActive();
-    return;
-  }
-  api.addPanel({
-    id: `remote-table-${crypto.randomUUID()}`, component: "remote-table", tabComponent: "data-tab", title: object.name,
-    params: { connectionId, namespace: object.namespace, table: object.name, object },
-    position: { referencePanel: api.getPanel("explorer")?.id ?? api.activePanel?.id, direction: "right" },
-  });
 }
 
 function openPostgresDesignerPanel(api: DockApi, connectionId: string, namespace: string, table?: string) {
