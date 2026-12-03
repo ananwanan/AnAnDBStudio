@@ -1,12 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { saveWorkbenchFile } from "@/services/workbench-files";
 import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { restoreDiagramLayout, saveDiagramLayout } from "./diagram-layout";
 import { pngDiagram, svgDiagram } from "./export-diagram";
 import {
-  arrangeEntities, graphBounds, NODE_WIDTH, nodeHeight, sqliteGraph,
+  arrangeEntities, graphBounds, NODE_WIDTH, nodeHeight, remoteGraph, sqliteGraph,
   type Bounds, type Entity, type EntityGraph, type Positions,
 } from "./graph";
 
@@ -124,34 +125,67 @@ export function ErDiagram({ graph, scope, openDesigner }: DiagramProps) {
   </>;
 }
 
-export function ErDiagramPanel({ openDesigner }: { openDesigner?: (connectionId: string, name: string) => void }) {
+const EMPTY_REMOTE: readonly RemoteSchemaSource[] = [];
+
+export function ErDiagramPanel({
+  openDesigner, remoteSources = EMPTY_REMOTE,
+}: {
+  openDesigner?: (connectionId: string, name: string) => void;
+  remoteSources?: readonly RemoteSchemaSource[];
+}) {
   const { connections, schemas, selectedId } = useSqliteWorkspace();
   const [chosenId, setChosenId] = useState("");
-  const connection = connections.find(item => item.id === (chosenId || selectedId));
+  const [reload, setReload] = useState(0);
+  const [remote, setRemote] = useState<{ id: string; graph?: EntityGraph; error?: string }>();
+  const requestedId = chosenId || selectedId || remoteSources[0]?.id;
+  const connection = connections.find(item => item.id === requestedId);
+  const remoteSource = remoteSources.find(item => item.id === requestedId);
   const schema = connection ? schemas[connection.id] : undefined;
   const graph = useMemo(() => schema?.status === "ready" ? sqliteGraph(schema.snapshot) : null, [schema]);
+  const currentRemote = remote?.id === remoteSource?.id ? remote : undefined;
+
+  useEffect(() => {
+    if (!remoteSource) return;
+    let closed = false;
+    void remoteSource.load().then(snapshot => {
+      if (!closed) setRemote({ id: remoteSource.id, graph: remoteGraph(snapshot) });
+    }).catch(failure => {
+      if (!closed) setRemote({
+        id: remoteSource.id, error: failure instanceof Error ? failure.message : "无法读取远程数据库结构。",
+      });
+    });
+    return () => { closed = true; };
+  }, [remoteSource, reload]);
+
   return <section className="flex h-full min-h-0 flex-col bg-background" aria-label="实体关系图">
     <div className="flex shrink-0 items-center gap-2 border-b bg-card px-3 py-2">
       <label className="flex items-center gap-1 text-xs">
         数据库
-        <select className={fieldClass} value={connection?.id ?? ""} onChange={event => {
+        <select className={fieldClass} value={connection?.id ?? remoteSource?.id ?? ""} onChange={event => {
           setChosenId(event.target.value);
-          if (event.target.value && !schemas[event.target.value]) void refreshSqliteSchema(event.target.value);
+          const local = connections.find(item => item.id === event.target.value);
+          if (local && !schemas[local.id]) void refreshSqliteSchema(local.id);
         }}>
           <option value="">选择连接</option>
           {connections.map(item => <option value={item.id} key={item.id} title={item.path}>
-            {item.path.split(/[/\\]/).pop() || item.path}
+            {item.path.split(/[/\\]/).pop() || item.path} · SQLite
           </option>)}
+          {remoteSources.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
         </select>
       </label>
-      <Button size="sm" variant="ghost" disabled={!connection || schema?.status === "loading"}
-        onClick={() => { if (connection) void refreshSqliteSchema(connection.id); }}>刷新结构</Button>
+      <Button size="sm" variant="ghost" disabled={(!connection && !remoteSource) || schema?.status === "loading"}
+        onClick={() => {
+          if (connection) void refreshSqliteSchema(connection.id);
+          if (remoteSource) { setRemote(undefined); setReload(value => value + 1); }
+        }}>刷新结构</Button>
     </div>
-    {!connection && <p className="p-4 text-sm text-muted-foreground">请先打开并选择数据库连接。</p>}
+    {!connection && !remoteSource && <p className="p-4 text-sm text-muted-foreground">请先打开并选择数据库连接。</p>}
     {connection && !schema && <p className="p-4 text-sm text-muted-foreground">刷新结构后绘制数据库外键。</p>}
-    {schema?.status === "loading" && <p className="p-4 text-sm" role="status">正在读取结构…</p>}
+    {(schema?.status === "loading" || (remoteSource && !currentRemote)) && <p className="p-4 text-sm" role="status">正在读取结构…</p>}
     {schema?.status === "error" && <p className="p-4 text-sm text-destructive" role="alert">{schema.message}</p>}
+    {currentRemote?.error && <p className="p-4 text-sm text-destructive" role="alert">{currentRemote.error}</p>}
     {connection && graph && <ErDiagram key={connection.id} graph={graph} scope={connection.path}
       openDesigner={openDesigner ? entity => openDesigner(connection.id, entity.name) : undefined} />}
+    {remoteSource && currentRemote?.graph && <ErDiagram key={remoteSource.id} graph={currentRemote.graph} scope={remoteSource.scope} />}
   </section>;
 }

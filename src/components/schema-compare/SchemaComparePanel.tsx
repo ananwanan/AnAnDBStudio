@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { SqliteSchemaSnapshot } from "@/services/ipc-contract";
+import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { previewSqliteSchemaSync, type SchemaSyncPreview } from "@/services/schema-sync";
 import { getSqliteSchema } from "@/services/sqlite-schema";
 import { saveWorkbenchFile } from "@/services/workbench-files";
 import { useSqliteWorkspace } from "@/stores/sqlite-workspace";
-import { compareSchemas, sqliteComparison, type CompareObject, type ObjectDifference } from "./compare";
+import { compareSchemas, sqliteComparison, type CompareObject, type ObjectDifference, type CompareSnapshot } from "./compare";
 
 const fieldClass = "max-w-52 rounded border border-input bg-background px-2 py-1 text-xs";
 
@@ -33,41 +33,53 @@ function Definition({ title, object }: { title: string; object: CompareObject | 
   </section>;
 }
 
+function DifferenceItem({ difference }: { difference: ObjectDifference }) {
+  const [expanded, setExpanded] = useState(false);
+  const object = difference.left ?? difference.right;
+  if (!object) return null;
+  const label = !difference.right ? "仅源库" : !difference.left ? "仅目标库" : "已变化";
+  const changed = [...difference.aspects, ...(difference.columns.length ? [`列：${difference.columns.join("、")}`] : [])];
+  return <details className="group p-2" onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm">
+      <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs">{label}</span>
+      <span className="break-all font-medium">{object.namespace}.{object.name}</span>
+      <span className="ml-2 text-xs text-muted-foreground">{object.kind}</span>
+    </summary>
+    {expanded && <div className="space-y-2 px-2 py-2">
+      {changed.length > 0 && <p className="break-words text-xs text-muted-foreground">{changed.join(" · ")}</p>}
+      <div className="grid gap-3 md:grid-cols-2">
+        <Definition title="源库" object={difference.left} />
+        <Definition title="目标库" object={difference.right} />
+      </div>
+    </div>}
+  </details>;
+}
+
 export function SchemaDiffList({ differences }: { differences: readonly ObjectDifference[] }) {
   if (!differences.length) return <p className="p-3 text-sm text-muted-foreground">结构快照没有差异。</p>;
   return <div className="divide-y rounded border">
-    {differences.map(difference => {
-      const object = difference.left ?? difference.right;
-      if (!object) return null;
-      const label = !difference.right ? "仅源库" : !difference.left ? "仅目标库" : "已变化";
-      const changed = [...difference.aspects, ...(difference.columns.length ? [`列：${difference.columns.join("、")}`] : [])];
-      return <details className="group p-2" key={difference.id}>
-        <summary className="cursor-pointer text-sm">
-          <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs">{label}</span>
-          <span className="break-all font-medium">{object.namespace}.{object.name}</span>
-          <span className="ml-2 text-xs text-muted-foreground">{object.kind}</span>
-        </summary>
-        <div className="space-y-2 px-2 py-2">
-          {changed.length > 0 && <p className="break-words text-xs text-muted-foreground">{changed.join(" · ")}</p>}
-          <div className="grid gap-3 md:grid-cols-2">
-            <Definition title="源库" object={difference.left} />
-            <Definition title="目标库" object={difference.right} />
-          </div>
-        </div>
-      </details>;
-    })}
+    {differences.map(difference => <DifferenceItem difference={difference} key={difference.id} />)}
   </div>;
 }
 
+interface Catalog {
+  snapshot: CompareSnapshot;
+  namespaces: readonly string[];
+  version?: number;
+}
 interface Compared {
-  source: SqliteSchemaSnapshot;
-  target: SqliteSchemaSnapshot;
+  source: Catalog;
+  target: Catalog;
 }
 
-export function SchemaComparePanel() {
+const EMPTY_REMOTE: readonly RemoteSchemaSource[] = [];
+
+export function SchemaComparePanel({ remoteSources = EMPTY_REMOTE }: { remoteSources?: readonly RemoteSchemaSource[] }) {
   const { connections, selectedId } = useSqliteWorkspace();
   const [sourceId, setSourceId] = useState(selectedId ?? "");
   const [targetId, setTargetId] = useState("");
+  const [sourceNamespace, setSourceNamespace] = useState("");
+  const [targetNamespace, setTargetNamespace] = useState("");
   const [includeIndexRemovals, setIncludeIndexRemovals] = useState(false);
   const [compared, setCompared] = useState<Compared | null>(null);
   const [preview, setPreview] = useState<SchemaSyncPreview | null>(null);
@@ -75,15 +87,31 @@ export function SchemaComparePanel() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const valid = sourceId !== targetId && connections.some(item => item.id === sourceId) &&
-    connections.some(item => item.id === targetId);
-  const differences = useMemo(() => compared ? compareSchemas(sqliteComparison(compared.source), sqliteComparison(compared.target), { sqliteNames: true }) : null, [compared]);
+  const sourceRemote = remoteSources.find(item => item.id === sourceId);
+  const targetRemote = remoteSources.find(item => item.id === targetId);
+  const sourceLocal = connections.find(item => item.id === sourceId);
+  const targetLocal = connections.find(item => item.id === targetId);
+  const isLocal = Boolean(sourceLocal && targetLocal);
+  const sameRemote = Boolean(sourceRemote && targetRemote && sourceRemote.dialect === targetRemote.dialect);
+  const comparingOneRemote = sameRemote && sourceId === targetId;
+  const valid = (isLocal && sourceId !== targetId) || sameRemote;
+  const differences = useMemo(() => {
+    if (!compared || Boolean(sourceNamespace) !== Boolean(targetNamespace) ||
+      (comparingOneRemote && (!sourceNamespace || sourceNamespace === targetNamespace))) return null;
+    return compareSchemas(compared.source.snapshot, compared.target.snapshot, {
+      leftNamespace: sourceNamespace || undefined,
+      rightNamespace: targetNamespace || undefined,
+      sqliteNames: isLocal,
+    });
+  }, [compared, isLocal, comparingOneRemote, sourceNamespace, targetNamespace]);
   const filtered = differences?.filter(difference => {
     const object = difference.left ?? difference.right;
     return object && `${object.namespace}.${object.name} ${object.kind}`.toLowerCase().includes(filter.trim().toLowerCase());
   });
 
   function reset() {
+    setSourceNamespace("");
+    setTargetNamespace("");
     setCompared(null);
     setPreview(null);
     setError(null);
@@ -104,9 +132,12 @@ export function SchemaComparePanel() {
     }
   }
 
-  const options = connections.map(connection => <option key={connection.id} value={connection.id} title={connection.path}>
-    {connection.path.split(/[/\\]/).pop() || connection.path}
-  </option>);
+  const options = [
+    ...connections.map(connection => <option key={connection.id} value={connection.id} title={connection.path}>
+      {connection.path.split(/[/\\]/).pop() || connection.path} · SQLite
+    </option>),
+    ...remoteSources.map(connection => <option key={connection.id} value={connection.id}>{connection.label}</option>),
+  ];
   return <section className="flex h-full min-h-0 flex-col bg-background" aria-label="结构比较">
     <div className="shrink-0 space-y-2 border-b bg-card px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -130,13 +161,41 @@ export function SchemaComparePanel() {
         <Button size="sm" variant="outline" disabled={pending || !valid} onClick={() => void run(async () => {
           setCompared(null);
           setPreview(null);
-          const [source, target] = await Promise.all([getSqliteSchema(sourceId), getSqliteSchema(targetId)]);
-          setCompared({ source, target });
+          if (sourceRemote && targetRemote) {
+            const sourcePromise = sourceRemote.load();
+            const [source, target] = await Promise.all([
+              sourcePromise, sourceId === targetId ? sourcePromise : targetRemote.load(),
+            ]);
+            setCompared({
+              source: { snapshot: source, namespaces: source.namespaces },
+              target: { snapshot: target, namespaces: target.namespaces },
+            });
+          } else {
+            const [source, target] = await Promise.all([getSqliteSchema(sourceId), getSqliteSchema(targetId)]);
+            setCompared({
+              source: { snapshot: sqliteComparison(source), namespaces: [source.schema], version: source.schemaVersion },
+              target: { snapshot: sqliteComparison(target), namespaces: [target.schema], version: target.schemaVersion },
+            });
+          }
         })}>比较</Button>
         {differences && <input className={fieldClass} value={filter} type="search" aria-label="筛选差异"
           placeholder="筛选对象差异" onChange={event => setFilter(event.target.value)} />}
       </div>
-      {compared && valid && <div className="flex flex-wrap items-center gap-2">
+      {compared && sameRemote && <div className="flex flex-wrap gap-2">
+        <label className="flex items-center gap-1 text-xs">源 Schema
+          <select className={fieldClass} value={sourceNamespace} onChange={event => setSourceNamespace(event.target.value)}>
+            <option value="">{comparingOneRemote ? "请选择" : "全部"}</option>
+            {compared.source.namespaces.map(namespace => <option key={namespace}>{namespace}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-1 text-xs">目标 Schema
+          <select className={fieldClass} value={targetNamespace} onChange={event => setTargetNamespace(event.target.value)}>
+            <option value="">{comparingOneRemote ? "请选择" : "全部"}</option>
+            {compared.target.namespaces.map(namespace => <option key={namespace}>{namespace}</option>)}
+          </select>
+        </label>
+      </div>}
+      {compared && valid && isLocal && <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1 text-xs">
           <input type="checkbox" checked={includeIndexRemovals} disabled={pending} onChange={event => {
             setIncludeIndexRemovals(event.target.checked);
@@ -148,7 +207,7 @@ export function SchemaComparePanel() {
           void run(async () => {
             setPreview(null);
             const plan = await previewSqliteSchemaSync(sourceId, targetId, includeIndexRemovals);
-            if (plan.sourceVersion !== compared.source.schemaVersion || plan.targetVersion !== compared.target.schemaVersion) {
+            if (plan.sourceVersion !== compared.source.version || plan.targetVersion !== compared.target.version) {
               throw new Error("数据库结构已变更，请重新比较。");
             }
             setPreview(plan);
@@ -160,7 +219,7 @@ export function SchemaComparePanel() {
       {status && <p role="status" className="text-xs text-muted-foreground">{status}</p>}
     </div>
     <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-      {!compared && !pending && <p className="text-sm text-muted-foreground">选择两个 SQLite 连接以比较 main schema。</p>}
+      {!compared && !pending && <p className="text-sm text-muted-foreground">选择两个同类型的连接，或比较同一个远程连接的两个 Schema。</p>}
       {preview && <section aria-label="同步 SQL 预览" className="space-y-2 rounded border p-3">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-medium">同步 SQL 预览</h3>
@@ -182,6 +241,10 @@ export function SchemaComparePanel() {
           </ul>
         </details>}
       </section>}
+      {compared && sameRemote && !filtered &&
+        <p className="text-sm text-muted-foreground">
+          {comparingOneRemote ? "请选择两个不同的 Schema。" : "请选择两侧的 Schema，或同时比较全部 Schema。"}
+        </p>}
       {filtered && <SchemaDiffList differences={filtered} />}
     </div>
   </section>;

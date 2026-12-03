@@ -22,6 +22,9 @@ import { RemoteQueryPanel } from "@/components/remote-database/RemoteQueryPanel"
 import { RemoteTablePanel } from "@/components/remote-database/RemoteTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
 import { ErDiagramPanel } from "@/components/er-diagram/ErDiagramPanel";
+import { getRemoteSchema } from "@/services/remote-database";
+import type { RemoteSchemaSource } from "@/services/schema-sources";
+import { useRemoteConnections } from "@/stores/remote-workspace";
 import { SchemaComparePanel } from "@/components/schema-compare/SchemaComparePanel";
 import { reconcileSqlTabs } from "@/lib/sql-tabs";
 import { useTheme } from "@/components/theme-provider";
@@ -41,6 +44,29 @@ function DataTab(props: IDockviewPanelHeaderProps) {
 }
 
 const tabs = { "data-tab": DataTab };
+
+function useRemoteSchemaSources() {
+  const connections = useRemoteConnections();
+  return useMemo(() => connections.filter(connection => connection.connected).map<RemoteSchemaSource>(connection => ({
+    id: connection.id,
+    label: `${connection.info.database} · ${connection.config.host} · ${connection.info.dialect}`,
+    dialect: connection.info.dialect,
+    scope: JSON.stringify([connection.info.dialect, connection.config.host, connection.config.port,
+      connection.info.database, connection.config.username]),
+    load: () => getRemoteSchema(connection.id),
+  })), [connections]);
+}
+
+function LiveErDiagram({ containerApi }: IDockviewPanelProps) {
+  const sources = useRemoteSchemaSources();
+  return <ErDiagramPanel remoteSources={sources}
+    openDesigner={(connectionId, name) => openSqliteSchemaDesigner(containerApi, connectionId, { kind: "table", name })} />;
+}
+
+function LiveSchemaCompare() {
+  return <SchemaComparePanel remoteSources={useRemoteSchemaSources()} />;
+}
+
 
 function useDockTheme() {
   const { theme } = useTheme();
@@ -99,9 +125,8 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     "sql-editor": SqlEditorPanel,
     "data-result": DataResultPanel,
     "sqlite-tools": SqliteToolsPanel,
-    "schema-compare": SchemaComparePanel,
-    "er-diagram": ({ containerApi }: IDockviewPanelProps) => <ErDiagramPanel
-      openDesigner={(connectionId, name) => openSqliteSchemaDesigner(containerApi, connectionId, { kind: "table", name })} />,
+    "schema-compare": LiveSchemaCompare,
+    "er-diagram": LiveErDiagram,
     "create-table": CreateTablePanel,
     "schema-designer": SchemaDesignerPanel,
     "remote-query": RemoteQueryPanel,
