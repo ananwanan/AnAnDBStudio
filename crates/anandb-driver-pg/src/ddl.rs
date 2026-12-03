@@ -47,6 +47,16 @@ pub enum Change {
         table: String,
         column: String,
     },
+    AlterColumnType {
+        table: String,
+        column: String,
+        column_type: ColumnType,
+    },
+    SetColumnNullability {
+        table: String,
+        column: String,
+        not_null: bool,
+    },
     DropTable {
         table: String,
     },
@@ -82,6 +92,10 @@ pub enum Change {
         name: String,
     },
     CreateView {
+        name: String,
+        query: String,
+    },
+    ReplaceView {
         name: String,
         query: String,
     },
@@ -168,6 +182,7 @@ struct Planned<'a> {
     sql: String,
     target: Target<'a>,
     destructive: bool,
+    warning: Option<&'static str>,
 }
 
 impl DdlRequest {
@@ -265,6 +280,31 @@ impl DdlRequest {
                 relation(table, "rp"),
                 true,
             ),
+            Change::AlterColumnType {
+                table,
+                column,
+                column_type,
+            } => {
+                let clause = format!(
+                    "ALTER COLUMN {} TYPE {}",
+                    checked_identifier(column)?,
+                    column_type.sql()
+                );
+                (alter(table, clause)?, relation(table, "rp"), false)
+            }
+            Change::SetColumnNullability {
+                table,
+                column,
+                not_null,
+            } => {
+                let action = if *not_null {
+                    "SET NOT NULL"
+                } else {
+                    "DROP NOT NULL"
+                };
+                let clause = format!("ALTER COLUMN {} {action}", checked_identifier(column)?);
+                (alter(table, clause)?, relation(table, "rp"), false)
+            }
             Change::DropTable { table } => (
                 format!("DROP TABLE {} RESTRICT", qualify(table)?),
                 relation(table, "rp"),
@@ -344,16 +384,21 @@ impl DdlRequest {
                 relation(table, "rp"),
                 true,
             ),
-            Change::CreateView { name, query } => {
+            Change::CreateView { name, query } | Change::ReplaceView { name, query } => {
                 if query.trim().is_empty()
                     || query.len() > MAX_SQL_BYTES / 2
                     || query.contains('\0')
                 {
                     return Err(DatabaseError::invalid("Invalid PostgreSQL view query"));
                 }
+                let (statement, target) = if matches!(self.change, Change::ReplaceView { .. }) {
+                    ("CREATE OR REPLACE VIEW", relation(name, "v"))
+                } else {
+                    ("CREATE VIEW", Target::None)
+                };
                 (
-                    format!("CREATE VIEW {} AS\n{query}", qualify(name)?),
-                    Target::None,
+                    format!("{statement} {} AS\n{query}", qualify(name)?),
+                    target,
                     false,
                 )
             }
@@ -373,10 +418,31 @@ impl DdlRequest {
                 true,
             ),
         };
+        let warning = match &self.change {
+            Change::AlterColumnType { .. } => Some(
+                "PostgreSQL may rewrite the table and rebuild indexes. Existing values must convert to the new type.",
+            ),
+            Change::AddColumn { .. } | Change::SetColumnNullability { .. } => {
+                Some("New column constraints can require checking existing rows.")
+            }
+            Change::CreateIndex { .. }
+            | Change::AddPrimaryKey { .. }
+            | Change::AddUnique { .. } => Some(
+                "PostgreSQL can scan the complete table and prevent concurrent writes while building the index.",
+            ),
+            Change::AddForeignKey { .. } => {
+                Some("PostgreSQL checks existing references and locks the referenced table.")
+            }
+            Change::ReplaceView { .. } => Some(
+                "Existing callers will observe the revised view query. PostgreSQL enforces the existing output contract.",
+            ),
+            _ => None,
+        };
         Ok(Planned {
             sql,
             target,
             destructive,
+            warning,
         })
     }
 }
@@ -482,6 +548,9 @@ pub(crate) async fn plan(client: &Client, request: &DdlRequest) -> Result<DdlPla
 fn review(built: Planned<'_>, identity: Option<Identity>) -> DdlPlan {
     let mut warnings =
         vec!["PostgreSQL takes schema locks and may block other sessions temporarily.".into()];
+    if let Some(warning) = built.warning {
+        warnings.push(warning.into());
+    }
     if built.destructive {
         warnings.push("This operation may permanently remove data or database objects. Dependent objects are protected by RESTRICT.".into());
     }

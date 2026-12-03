@@ -12,8 +12,9 @@ const options = {
   createSchema: "创建 Schema", dropSchema: "删除空 Schema",
   createTable: "创建表", dropTable: "删除表", renameTable: "重命名表",
   addColumn: "新增字段", renameColumn: "重命名字段", dropColumn: "删除字段",
+  alterColumnType: "修改字段类型", setColumnNullability: "修改非空约束",
   addPrimaryKey: "添加主键", addUnique: "添加唯一约束", addForeignKey: "添加外键", dropConstraint: "删除约束",
-  createIndex: "创建索引", dropIndex: "删除索引", createView: "创建视图", dropView: "删除视图",
+  createIndex: "创建索引", dropIndex: "删除索引", createView: "创建视图", replaceView: "替换视图", dropView: "删除视图",
   createSequence: "创建序列", dropSequence: "删除序列",
 } satisfies Record<PostgresChange["kind"], string>;
 
@@ -35,11 +36,11 @@ type Draft = {
 
 const tableKinds = new Set<Kind>([
   "createTable", "dropTable", "renameTable", "addColumn", "renameColumn", "dropColumn",
-  "addPrimaryKey", "addUnique", "addForeignKey", "dropConstraint", "createIndex",
+  "addPrimaryKey", "addUnique", "addForeignKey", "dropConstraint", "createIndex", "alterColumnType", "setColumnNullability",
 ]);
 const names = new Set<Kind>([
   "renameTable", "renameColumn", "addPrimaryKey", "addUnique", "addForeignKey", "dropConstraint",
-  "createIndex", "dropIndex", "createView", "dropView", "createSequence", "dropSequence",
+  "createIndex", "dropIndex", "createView", "replaceView", "dropView", "createSequence", "dropSequence",
 ]);
 const columnLists = new Set<Kind>(["createTable", "addPrimaryKey", "addUnique", "addForeignKey", "createIndex"]);
 const control = "w-full rounded border bg-background px-2 py-1";
@@ -60,13 +61,16 @@ function makeRequest(draft: Draft): PostgresDdlRequest {
     case "renameTable": change = { kind, table, name }; break;
     case "renameColumn": change = { kind, table, column, name }; break;
     case "dropColumn": change = { kind, table, column }; break;
+    case "alterColumnType": change = { kind, table, column, columnType: columns[0].columnType }; break;
+    case "setColumnNullability": change = { kind, table, column, notNull: columns[0].notNull }; break;
     case "dropTable": change = { kind, table }; break;
     case "createIndex": change = { kind, table, name, columns: list(columnNames), unique }; break;
     case "addPrimaryKey":
     case "addUnique": change = { kind, table, name, columns: list(columnNames) }; break;
     case "addForeignKey": change = { kind, table, name, columns: list(columnNames), targetNamespace, targetTable, targetColumns: list(targetColumns) }; break;
     case "dropConstraint": change = { kind, table, name }; break;
-    case "createView": change = { kind, name, query }; break;
+    case "createView":
+    case "replaceView": change = { kind, name, query }; break;
     case "dropIndex":
     case "dropView":
     case "createSequence":
@@ -158,8 +162,18 @@ export function PostgresDesigner({ api, params }: IDockviewPanelProps<{ connecti
         {tableKinds.has(kind) && <label>表名<input className={control} required value={draft.table} onChange={event => change({ table: event.target.value })} /></label>}
         {names.has(kind) && <label>{kind === "renameTable" || kind === "renameColumn" ? "新名称" : "对象名称"}
           <input className={control} required value={draft.name} onChange={event => change({ name: event.target.value })} /></label>}
-        {(kind === "renameColumn" || kind === "dropColumn") && <label>字段名称
+        {(["renameColumn", "dropColumn", "alterColumnType", "setColumnNullability"].includes(kind)) && <label>字段名称
           <input className={control} required value={draft.column} onChange={event => change({ column: event.target.value })} /></label>}
+        {kind === "alterColumnType" && <label>目标类型
+          <select className={control} value={draft.columns[0].columnType} onChange={event =>
+            change({ columns: [{ ...draft.columns[0], columnType: event.target.value as PostgresColumnType }, ...draft.columns.slice(1)] })}>
+            {postgresTypes.map(type => <option key={type}>{type}</option>)}
+          </select>
+        </label>}
+        {kind === "setColumnNullability" && <label className="flex items-center gap-1">
+          <input type="checkbox" checked={draft.columns[0].notNull} onChange={event =>
+            change({ columns: [{ ...draft.columns[0], notNull: event.target.checked }, ...draft.columns.slice(1)] })} />要求非空
+        </label>}
         {(kind === "createTable" || kind === "addColumn") && <div className="col-span-2 grid gap-1">
           {fields.map((column, index) => {
             function update(changeColumn: Partial<PostgresColumn>) {
@@ -188,7 +202,7 @@ export function PostgresDesigner({ api, params }: IDockviewPanelProps<{ connecti
           <label className="col-span-2">目标字段（每行一个）
             <textarea className={control} required rows={3} value={draft.targetColumns} onChange={event => change({ targetColumns: event.target.value })} /></label>
         </>}
-        {kind === "createView" && <label className="col-span-2">视图查询
+        {(kind === "createView" || kind === "replaceView") && <label className="col-span-2">视图查询
           <textarea className={`${control} font-mono`} required rows={6} value={draft.query} onChange={event => change({ query: event.target.value })} /></label>}
         <Button size="sm" type="submit">预览 DDL</Button>
       </fieldset>

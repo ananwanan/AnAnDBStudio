@@ -15,13 +15,15 @@ export type PostgresChange =
   | { kind: "renameTable"; table: string; name: string }
   | { kind: "renameColumn"; table: string; column: string; name: string }
   | { kind: "dropColumn"; table: string; column: string }
+  | { kind: "alterColumnType"; table: string; column: string; columnType: PostgresColumnType }
+  | { kind: "setColumnNullability"; table: string; column: string; notNull: boolean }
   | { kind: "dropTable"; table: string }
   | { kind: "createIndex"; table: string; name: string; columns: string[]; unique: boolean }
   | { kind: "dropIndex" | "dropView" | "createSequence" | "dropSequence"; name: string }
   | { kind: "addPrimaryKey" | "addUnique"; table: string; name: string; columns: string[] }
   | { kind: "addForeignKey"; table: string; name: string; columns: string[]; targetNamespace: string; targetTable: string; targetColumns: string[] }
   | { kind: "dropConstraint"; table: string; name: string }
-  | { kind: "createView"; name: string; query: string };
+  | { kind: "createView" | "replaceView"; name: string; query: string };
 
 export interface PostgresDdlRequest { namespace: string; change: PostgresChange }
 export interface PostgresDdlPlan { sql: string; warnings: string[]; destructive: boolean; targetIdentity: string | null }

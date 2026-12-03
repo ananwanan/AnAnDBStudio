@@ -305,6 +305,43 @@ fn live_reviewed_postgresql_ddl_rejects_stale_and_multi_statement_plans() {
     let preview = db.plan_ddl(&create_table).unwrap();
     assert!(preview.sql.contains("\"data\"\"row\""));
     db.apply_ddl(&create_table, &preview, true).unwrap();
+    let change_type = named(Change::AlterColumnType {
+        table: "data\"row".into(),
+        column: "key".into(),
+        column_type: ColumnType::Numeric,
+    });
+    let preview = db.plan_ddl(&change_type).unwrap();
+    assert!(
+        preview
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("rewrite"))
+    );
+    db.apply_ddl(&change_type, &preview, true).unwrap();
+    let create_view = named(Change::CreateView {
+        name: "preview".into(),
+        query: "SELECT 1 AS value".into(),
+    });
+    let preview = db.plan_ddl(&create_view).unwrap();
+    db.apply_ddl(&create_view, &preview, true).unwrap();
+    let replace_view = named(Change::ReplaceView {
+        name: "preview".into(),
+        query: "SELECT 2 AS value".into(),
+    });
+    let preview = db.plan_ddl(&replace_view).unwrap();
+    db.apply_ddl(&replace_view, &preview, true).unwrap();
+    let check = run(
+        &mut other,
+        format!("SELECT value FROM {namespace}.preview"),
+        false,
+    )
+    .unwrap();
+    assert_eq!(check.frames[0].1[0][0], DatabaseValue::Integer("2".into()));
+    let drop_view = named(Change::DropView {
+        name: "preview".into(),
+    });
+    let preview = db.plan_ddl(&drop_view).unwrap();
+    db.apply_ddl(&drop_view, &preview, true).unwrap();
     let drop = named(Change::DropTable {
         table: "data\"row".into(),
     });
@@ -387,4 +424,32 @@ fn live_reconstructs_view_from_vendor_definition_only_on_a_known_search_path() {
         true,
     )
     .unwrap();
+}
+
+#[test]
+fn live_tls_verifies_original_hostname_even_through_a_loopback_route() {
+    let Some((mut config, password)) = config() else {
+        eprintln!("PostgreSQL TLS integration skipped: fixture environment absent");
+        return;
+    };
+    if env::var("ANANDB_TEST_PG_TLS").as_deref() != Ok("1") {
+        eprintln!("PostgreSQL TLS integration skipped: fixture certificate absent");
+        return;
+    }
+    let route = std::net::SocketAddr::from(([127, 0, 0, 1], config.port));
+    config.tls = true;
+    config.host = "localhost".into();
+    let mut secure = PostgresConnection::open(&config, password.as_deref(), Some(route)).unwrap();
+    let result = run(
+        &mut secure,
+        "SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()",
+        false,
+    )
+    .unwrap();
+    assert_eq!(result.frames[0].1[0][0], DatabaseValue::Boolean(true));
+    config.host = "wrong-name.invalid".into();
+    let error = PostgresConnection::open(&config, password.as_deref(), Some(route))
+        .err()
+        .expect("TLS name mismatch rejected");
+    assert_eq!(error.kind, ErrorKind::ConnectionFailed);
 }
