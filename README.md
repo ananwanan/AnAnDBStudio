@@ -1,27 +1,27 @@
 # AnAnDB Studio
 
+[简体中文](README.zh-CN.md)
+
 > A modern, cross-platform database management studio.
->
-> 现代化、跨平台的专业数据库管理工具。
 
-[![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack--技术栈)
+[![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20Linux%20%7C%20macOS-informational)](#technical-stack)
 
-AnAnDB Studio（仓库：`AnAnDBStudio`）定位为类似 **Navicat / DBeaver** 的专业数据库管理器，采用 **Tauri 2 + Rust + React + TypeScript** 构建。工作台支持 SQLite 3、PostgreSQL、MySQL 和 MariaDB。
+AnAnDB Studio is a professional desktop database manager in the vein of **Navicat and DBeaver**, built with **Tauri 2, Rust, React, and TypeScript**. The workbench supports SQLite 3, PostgreSQL, MySQL, and MariaDB.
 
-M0–M10 的实现已包含在 `dev` 和 `main`。当前构建版本为 `0.1.0`，稳定发布目标为 `v1.0.0`。跨平台安装、签名更新和部分数据库场景仍待验收。 [构建版本](package.json) · [开发进度](docs/DEVELOPMENT_PROGRESS.md) · [待验事项](docs/PENDING_VALIDATION.md)
+The M0–M10 implementations are integrated into `dev` and `main`. The current build version is `0.1.0`, and the stable release target is `v1.0.0`. Cross-platform installation, signed updates, and some database workflows still require validation. [Build version](package.json) · [Development progress](docs/DEVELOPMENT_PROGRESS.md) · [Pending validation](docs/PENDING_VALIDATION.md)
 
-## Features / 当前功能
+## Features
 
-- **SQL IDE**：多标签 SQL 编辑、方言高亮与补全、执行历史、错误定位及查询取消。可通过数据库方言的 `EXPLAIN` 查看执行计划。
-- **Database explorer**：连接管理；表、列、索引、视图、触发器等对象的浏览与检索。
-- **Professional data grid**：虚拟滚动、分批加载、筛选、排序、复制粘贴、BLOB/NULL 正确呈现及可控编辑。
-- **Safe data operations**：待提交修改预览、事务提交/回滚、只读连接、明确的危险操作确认。
-- **Visual schema tools**：表与索引设计器、DDL 预览、SQLite 安全迁移。
-- **导入、导出与维护**：SQLite 支持 CSV、TSV、JSON、SQL dump、在线备份与恢复。远程结果支持四种导出格式，可编辑表支持每批最多 64 行的 JSON Lines 事务导入。 [文件操作指南](docs/user-guide/database-workbench.md#导入导出与维护)
-- **远程连接与结构分析**：远程驱动支持 TLS、系统凭据和 SSH 隧道。关系图读取数据库外键，结构对比支持同引擎比较及有限的同步 SQL 预览。 [驱动能力矩阵](docs/DEVELOPMENT_PROGRESS.md#驱动能力) · [高级工作台](docs/user-guide/advanced-workbench.md)
-- **跨平台桌面**：提供 Windows、Linux 和 macOS 的打包配置。平台安装与签名工件仍待验收。 [维护者发布规程](docs/release/maintainer.md)
+- **SQL IDE** with multiple editor tabs, dialect highlighting and completion, execution history, error locations, and query cancellation. Use the database dialect's `EXPLAIN` to view query plans.
+- **Database explorer** for managing connections and browsing or searching tables, columns, indexes, views, and triggers.
+- **Data grid** with virtual scrolling, batch loading, filtering, sorting, copy and paste, accurate BLOB and NULL display, and controlled editing.
+- **Data safety** through change-set previews, transaction commits and rollbacks, read-only connections, and explicit confirmation for destructive operations.
+- **Visual schema tools** with table and index designers, DDL previews, and safe SQLite migrations.
+- **Import, export, and maintenance** with CSV, TSV, JSON, SQL dumps, online backup, and restore for SQLite. Remote query results support four export formats, and editable remote tables support transactional JSON Lines imports of up to 64 rows per batch. [File operations guide](docs/user-guide/database-workbench.md#导入导出与维护)
+- **Remote connections and schema analysis** with TLS, system credential storage, and SSH tunnels. ER diagrams use database foreign keys. Schema comparison works within the same engine and provides limited synchronization SQL previews. [Driver capabilities](docs/DEVELOPMENT_PROGRESS.md#驱动能力) · [Advanced workbench](docs/user-guide/advanced-workbench.md)
+- **Cross-platform desktop packaging** for Windows, Linux, and macOS. Platform installers and signed artifacts still require validation. [Maintainer release procedure](docs/release/maintainer.md)
 
-## Technical stack / 技术栈
+## Technical stack
 
 | Layer | Technology | Responsibility |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ M0–M10 的实现已包含在 `dev` 和 `main`。当前构建版本为 `0.1.0`�
 
 Dependency versions are recorded in the Cargo and pnpm lockfiles. [Third-party licenses](docs/release/third-party-licenses.md)
 
-## Architecture / 架构
+## Architecture
 
 **The database core must not depend on Tauri or React.** Tauri adapts native commands and React presents the workbench. Drivers own database-specific behavior.
 
@@ -66,7 +66,7 @@ React + TypeScript
          └── MySQL / MariaDB (M8)
 ```
 
-### Repository layout / 仓库结构
+### Repository layout
 
 ```text
 src/                       React workbench, services, stores and localization
@@ -84,9 +84,9 @@ docs/                       Guides, architecture, milestones and acceptance
 .github/workflows/          CI, desktop packages and release preparation
 ```
 
-## Development roadmap / 开发路线
+## Development roadmap
 
-下表列出各里程碑的交付范围和验收目标。已执行的检查及待验证事项分别记录。 [M5–M10 开发进度](docs/DEVELOPMENT_PROGRESS.md) · [集中验收](docs/PENDING_VALIDATION.md)
+The table lists the scope and acceptance targets for each milestone. Completed checks and pending validation are tracked separately. [M5–M10 development progress](docs/DEVELOPMENT_PROGRESS.md) · [Pending validation](docs/PENDING_VALIDATION.md)
 
 | Milestone | Scope | Minimum acceptance |
 | --- | --- | --- |
@@ -102,17 +102,17 @@ docs/                       Guides, architecture, milestones and acceptance
 | **M9 — Advanced Tools** | SSH, ER diagrams, schema comparison, extension design | Security/performance review of advanced features |
 | **M10 — Release** | Windows/Linux/macOS packaging, signing, QA, release process | Release gates pass; **target v1.0.0** |
 
-基础里程碑的实现和验证见 [M0 基础](docs/acceptance/M0.md)、[M1 连接与目录](docs/acceptance/M1.md)、[M2 SQL IDE](docs/acceptance/M2.md)、[M3 数据浏览](docs/acceptance/M3.md) 和 [M4 数据编辑](docs/acceptance/M4.md)。
+See the acceptance records for the implementation and verification of [M0 Foundation](docs/acceptance/M0.md), [M1 Connections and Catalog](docs/acceptance/M1.md), [M2 SQL IDE](docs/acceptance/M2.md), [M3 Data Browser](docs/acceptance/M3.md), and [M4 Data Editing](docs/acceptance/M4.md).
 
-### M4 SQLite 数据编辑
+### M4 SQLite data editing
 
-1. 使用读写模式连接 SQLite，在 Explorer 双击普通表。双击单元格或按 F2 开始编辑，Enter 暂存，Esc 取消。
-2. 用「新增行」设置各列的类型和值。用「删除选中行」标记原有行，或在「查看修改集」中取消待新增行。
-3. 检查修改集里的行身份、原值、新值和删除数量，再选择「保存修改」。整批成功后会重新读取表。失败会保留草稿，便于核对并修正。
+1. Open a read-write SQLite connection and double-click a regular table in the Explorer. Double-click a cell or press F2 to edit it. Press Enter to stage the edit or Esc to cancel.
+2. Use the add-row action to set column types and values. Use the delete-selected-rows action to mark existing rows for deletion, or use the change-set view to discard pending inserts.
+3. Review row identities, original and new values, and the number of deletions before saving. The grid reloads the table after the batch succeeds. If the save fails, the draft is retained so you can review and correct it.
 
-每张表单独提交，每批最多 256 行和 1 MiB。只读连接、任意 SQL 结果、没有唯一行身份的表，以及包含截断预览的行保留只读。已提交的写入由 SQLite 持久保存。「放弃修改」仅清除当前草稿。 [M4 开发路线](docs/roadmap/M4.md) · [架构与限制](docs/architecture/M4-data-editing.md) · [平台验收](docs/acceptance/M4.md)
+Changes are committed per table, with a limit of 256 rows and 1 MiB per batch. Read-only connections, arbitrary SQL results, tables without a unique row identity, and rows with truncated previews stay read-only. SQLite persists committed writes. Discarding changes clears the current draft. [M4 roadmap](docs/roadmap/M4.md) · [Architecture and limits](docs/architecture/M4-data-editing.md) · [Platform acceptance](docs/acceptance/M4.md)
 
-## Engineering invariants / 工程底线
+## Engineering invariants
 
 1. **Data safety first.** Default to safe actions; explicit confirmation for destructive commands. Never silently commit user edits.
 2. **SQLite correctness.** Preserve `NULL`, BLOB, TEXT, INTEGER (including values outside JavaScript's safe integer range), REAL and duplicate result-column names without lossy conversions.
@@ -125,34 +125,34 @@ docs/                       Guides, architecture, milestones and acceptance
 9. **No secret leaks.** Do not commit credentials or log connection secrets, query parameters with sensitive data, or raw DB content.
 10. **Tests are required.** Favor Rust unit/integration tests and automated UI checks, plus manual acceptance for platform-specific interactions.
 
-## Development workflow / 分支约定
+## Development workflow
 
-- `dev` 集成功能、修复及文档更新。
-- `main` 接收需要提升的集成版本。正式发版按验收与签名流程执行。
-- `feat/*` 用于范围明确的功能开发。
+- `dev` integrates features, fixes, and documentation updates.
+- `main` receives integrated changes selected for promotion. Formal releases follow the validation and signing process.
+- `feat/*` is for focused feature development.
 
-各平台的检查结果记录在 [验收目录](docs/acceptance)。 [维护者发布规程](docs/release/maintainer.md)
+Platform check results are recorded in the [acceptance directory](docs/acceptance). [Maintainer release procedure](docs/release/maintainer.md)
 
-## Getting started / 快速开始
+## Getting started
 
-先安装 Rust Stable、Node.js 24、pnpm 10 及对应系统的 Tauri 依赖，再从仓库根目录启动桌面工作台。
+Install stable Rust, Node.js 24, pnpm 10, and the Tauri dependencies for your operating system. Run these commands from the repository root to start the desktop workbench.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-- [安装、升级与恢复](docs/user-guide/install.md)
-- [数据库工作台](docs/user-guide/database-workbench.md)
-- [ER 图、结构比较与高级工作台](docs/user-guide/advanced-workbench.md)
-- [远程结果导出](docs/user-guide/remote-result-export.md) · [远程 JSON Lines 导入](docs/user-guide/remote-jsonl-import.md)
-- [开发构建及集成测试](docs/developer-guide/build-and-test.md)
-- [打包、签名和发布](docs/release/maintainer.md)
-- [诊断及更新安全](docs/security/diagnostics-and-updates.md)
+- [Installation, upgrades, and recovery](docs/user-guide/install.md)
+- [Database workbench](docs/user-guide/database-workbench.md)
+- [ER diagrams, schema comparison, and advanced workbench](docs/user-guide/advanced-workbench.md)
+- [Remote result export](docs/user-guide/remote-result-export.md) · [Remote JSON Lines import](docs/user-guide/remote-jsonl-import.md)
+- [Development builds and integration tests](docs/developer-guide/build-and-test.md)
+- [Packaging, signing, and releases](docs/release/maintainer.md)
+- [Diagnostics and update security](docs/security/diagnostics-and-updates.md)
 
-平台工具链与系统依赖见 [Tauri 2 安装前提](https://v2.tauri.app/start/prerequisites/)。
+See the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for platform toolchains and system dependencies.
 
-## Application identity / 应用标识
+## Application identity
 
 | Field | Value |
 | --- | --- |
@@ -168,4 +168,4 @@ See [AGENTS.md](AGENTS.md) for architecture constraints, work sequencing, coding
 
 ## License
 
-项目许可由维护者决策。第三方分发义务按锁定的依赖和工件内容核对。 [第三方组件与许可](docs/release/third-party-licenses.md)
+The maintainers determine the project license. Third-party distribution obligations are checked against the locked dependencies and the contents of distributed artifacts. [Third-party components and licenses](docs/release/third-party-licenses.md)
