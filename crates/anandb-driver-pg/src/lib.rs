@@ -1,0 +1,334 @@
+//! PostgreSQL sessions, discovery, and typed result streaming.
+
+mod schema;
+mod values;
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use anandb_core::{
+    BrowseRequest, ConnectionConfig, DatabaseCapabilities, DatabaseConnection, DatabaseError,
+    DatabaseInfo, DatabaseValue, Dialect, ErrorKind, MAX_CELL_BYTES, QueryCancellation,
+    QueryColumn, QueryRequest, QuerySink, SchemaSnapshot,
+};
+use futures_util::{TryStreamExt, pin_mut};
+use postgres_native_tls::MakeTlsConnector;
+use tokio::runtime::{Builder, Runtime};
+use tokio_postgres::config::SslMode;
+use tokio_postgres::error::ErrorPosition;
+use tokio_postgres::types::ToSql;
+use tokio_postgres::{CancelToken, Client, Config, NoTls, SimpleQueryMessage};
+
+const CANCELLATION_TIMEOUT: Duration = Duration::from_secs(4);
+
+pub struct PostgresConnection {
+    client: Client,
+    runtime: Runtime,
+    tls_connector: Option<MakeTlsConnector>,
+    info: DatabaseInfo,
+}
+
+impl PostgresConnection {
+    pub fn open(
+        config: &ConnectionConfig,
+        password: Option<&str>,
+        route: Option<SocketAddr>,
+    ) -> Result<Self, DatabaseError> {
+        config.validate()?;
+        if config.host.starts_with('/') {
+            return Err(DatabaseError::invalid("Use a TCP host name for PostgreSQL"));
+        }
+        if route.is_some_and(|address| !address.ip().is_loopback()) {
+            return Err(DatabaseError::invalid(
+                "A tunnel must use a loopback address",
+            ));
+        }
+        let timeout = Duration::from_millis(config.connect_timeout_ms);
+        let mut pg = Config::new();
+        pg.host(&config.host)
+            .port(route.map_or(config.port, |address| address.port()))
+            .dbname(&config.database)
+            .user(&config.username)
+            .application_name("AnAnDB Studio")
+            .connect_timeout(timeout)
+            .ssl_mode(if config.tls {
+                SslMode::Require
+            } else {
+                SslMode::Disable
+            });
+        if let Some(route) = route {
+            pg.hostaddr(route.ip());
+        }
+        if let Some(password) = password {
+            pg.password(password);
+        }
+        let tls_connector = if config.tls {
+            Some(MakeTlsConnector::new(
+                native_tls::TlsConnector::new().map_err(|_| {
+                    DatabaseError::new(
+                        ErrorKind::ConnectionFailed,
+                        "Unable to initialize system TLS",
+                    )
+                })?,
+            ))
+        } else {
+            None
+        };
+        let runtime = runtime()?;
+        let (client, version) = runtime.block_on(async {
+            tokio::time::timeout(timeout, async {
+                let client = if let Some(tls) = tls_connector.clone() {
+                    let (client, connection) = pg.connect(tls).await.map_err(connect_error)?;
+                    tokio::spawn(async move {
+                        let _ = connection.await;
+                    });
+                    client
+                } else {
+                    let (client, connection) = pg.connect(NoTls).await.map_err(connect_error)?;
+                    tokio::spawn(async move {
+                        let _ = connection.await;
+                    });
+                    client
+                };
+                let version: String = client
+                    .query_one("SHOW server_version", &[])
+                    .await
+                    .map_err(connect_error)?
+                    .try_get(0)
+                    .map_err(connect_error)?;
+                Ok((client, version))
+            })
+            .await
+            .map_err(|_| {
+                DatabaseError::new(ErrorKind::TimedOut, "PostgreSQL connection timed out")
+            })?
+        })?;
+        Ok(Self {
+            client,
+            runtime,
+            tls_connector,
+            info: DatabaseInfo {
+                dialect: Dialect::PostgreSql,
+                version,
+                database: config.database.clone(),
+                capabilities: DatabaseCapabilities {
+                    query: true,
+                    browse: true,
+                    transactions: true,
+                    explain: true,
+                    ..DatabaseCapabilities::default()
+                },
+            },
+        })
+    }
+}
+
+impl DatabaseConnection for PostgresConnection {
+    fn info(&self) -> DatabaseInfo {
+        self.info.clone()
+    }
+
+    fn cancellation(&self) -> Box<dyn QueryCancellation> {
+        Box::new(PostgresCancellation {
+            token: self.client.cancel_token(),
+            tls: self.tls_connector.clone(),
+        })
+    }
+
+    fn is_closed(&self) -> bool {
+        self.client.is_closed()
+    }
+
+    fn query(
+        &mut self,
+        request: &QueryRequest,
+        sink: &mut dyn QuerySink,
+    ) -> Result<(), DatabaseError> {
+        request.validate()?;
+        self.runtime.block_on(async {
+            if request.script {
+                run_script(&self.client, &request.sql, sink).await
+            } else {
+                run_typed(&self.client, &request.sql, &[], sink).await
+            }
+        })
+    }
+
+    fn schema(&mut self) -> Result<SchemaSnapshot, DatabaseError> {
+        self.runtime.block_on(schema::discover(&self.client))
+    }
+
+    fn browse(
+        &mut self,
+        request: &BrowseRequest,
+        sink: &mut dyn QuerySink,
+    ) -> Result<(), DatabaseError> {
+        request.validate()?;
+        self.runtime.block_on(async {
+            let (sql, value) = schema::browse_sql(&self.client, request).await?;
+            let offset = request.offset as i64;
+            let limit = i64::from(request.limit);
+            let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![&limit, &offset];
+            if let Some(value) = &value {
+                parameters.push(value);
+            }
+            run_typed(&self.client, &sql, &parameters, sink).await
+        })
+    }
+}
+
+fn runtime() -> Result<Runtime, DatabaseError> {
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| {
+            DatabaseError::new(
+                ErrorKind::ConnectionFailed,
+                "Unable to initialize PostgreSQL I/O",
+            )
+        })
+}
+
+struct PostgresCancellation {
+    token: CancelToken,
+    tls: Option<MakeTlsConnector>,
+}
+
+impl QueryCancellation for PostgresCancellation {
+    fn cancel(&self) -> Result<(), DatabaseError> {
+        runtime()?.block_on(async {
+            tokio::time::timeout(CANCELLATION_TIMEOUT, async {
+                match &self.tls {
+                    Some(tls) => self.token.cancel_query(tls.clone()).await,
+                    None => self.token.cancel_query(NoTls).await,
+                }
+            })
+            .await
+            .map_err(|_| {
+                DatabaseError::new(ErrorKind::TimedOut, "PostgreSQL cancel request timed out")
+            })?
+            .map_err(query_error)
+        })
+    }
+}
+
+async fn run_typed(
+    client: &Client,
+    sql: &str,
+    parameters: &[&(dyn ToSql + Sync)],
+    sink: &mut dyn QuerySink,
+) -> Result<(), DatabaseError> {
+    let statement = client.prepare(sql).await.map_err(query_error)?;
+    let columns = statement
+        .columns()
+        .iter()
+        .map(|column| QueryColumn {
+            name: column.name().to_owned(),
+            type_name: column.type_().name().to_owned(),
+        })
+        .collect();
+    sink.begin(columns)?;
+    let rows = client
+        .query_raw(&statement, parameters.iter().copied())
+        .await
+        .map_err(query_error)?;
+    pin_mut!(rows);
+    let mut capture_error = None;
+    while let Some(row) = rows.as_mut().try_next().await.map_err(query_error)? {
+        if capture_error.is_none() {
+            capture_error = values::decode_row(&row)
+                .and_then(|values| sink.row(values))
+                .err();
+        }
+    }
+    sink.finish(rows.rows_affected())?;
+    capture_error.map_or(Ok(()), Err)
+}
+
+async fn run_script(
+    client: &Client,
+    sql: &str,
+    sink: &mut dyn QuerySink,
+) -> Result<(), DatabaseError> {
+    let stream = client.simple_query_raw(sql).await.map_err(query_error)?;
+    pin_mut!(stream);
+    let mut started = false;
+    let mut capture_error = None;
+    while let Some(message) = stream.as_mut().try_next().await.map_err(query_error)? {
+        if capture_error.is_some() {
+            continue;
+        }
+        let item = match message {
+            SimpleQueryMessage::RowDescription(columns) => {
+                started = true;
+                sink.begin(
+                    columns
+                        .iter()
+                        .map(|column| QueryColumn {
+                            name: column.name().to_owned(),
+                            type_name: "postgres_text".into(),
+                        })
+                        .collect(),
+                )
+            }
+            SimpleQueryMessage::Row(row) => {
+                let values = (0..row.len())
+                    .map(|index| match row.try_get(index).map_err(query_error)? {
+                        Some(value) if value.len() > MAX_CELL_BYTES => Err(DatabaseError::limit(
+                            "PostgreSQL text cell exceeds the capture limit",
+                        )),
+                        Some(value) => Ok(DatabaseValue::EngineText(value.to_owned())),
+                        None => Ok(DatabaseValue::Null),
+                    })
+                    .collect::<Result<Vec<_>, _>>();
+                values.and_then(|values| sink.row(values))
+            }
+            SimpleQueryMessage::CommandComplete(affected) => {
+                let result = if started {
+                    Ok(())
+                } else {
+                    sink.begin(Vec::new())
+                };
+                started = false;
+                result.and_then(|()| sink.finish(Some(affected)))
+            }
+            _ => Ok(()),
+        };
+        capture_error = item.err();
+    }
+    capture_error.map_or(Ok(()), Err)
+}
+
+fn connect_error(error: tokio_postgres::Error) -> DatabaseError {
+    let mut result = DatabaseError::new(
+        ErrorKind::ConnectionFailed,
+        "PostgreSQL could not connect. Check the address, credentials, and certificate trust.",
+    );
+    result.sql_state = error.code().map(|code| code.code().to_owned());
+    result
+}
+
+pub(crate) fn query_error(error: tokio_postgres::Error) -> DatabaseError {
+    if let Some(detail) = error.as_db_error() {
+        let state = detail.code().code();
+        let kind = if state == "57014" {
+            ErrorKind::Cancelled
+        } else {
+            ErrorKind::QueryFailed
+        };
+        let mut result = DatabaseError::new(kind, detail.message());
+        result.sql_state = Some(state.to_owned());
+        result.position = match detail.position() {
+            Some(ErrorPosition::Original(position)) => Some(*position),
+            _ => None,
+        };
+        result
+    } else if error.is_closed() {
+        DatabaseError::new(ErrorKind::Disconnected, "PostgreSQL session disconnected")
+    } else {
+        DatabaseError::new(
+            ErrorKind::QueryFailed,
+            "PostgreSQL result could not be read",
+        )
+    }
+}
