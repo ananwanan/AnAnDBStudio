@@ -10,7 +10,7 @@ Status: PLANNED / IN_PROGRESS / IMPLEMENTED / VERIFICATION_PENDING / VERIFIED / 
 |---|---|---|---|
 | M5.1 | Schema metadata and original DDL | IN_PROGRESS | M4 baseline |
 | M5.2 | Visual table editor | PLANNED | M5.1 |
-| M5.3 | Index/view/trigger management | PLANNED | M5.2 |
+| M5.3 | Index/view/trigger management | IN_PROGRESS (read-only DDL display) | M5.2 |
 | M5.4 | DDL plans | PLANNED | M5.3 |
 | M5.5 | Safe rebuild migration | PLANNED | M5.4 |
 | M5.6 | Workbench integration | PLANNED | M5.5 |
@@ -56,5 +56,24 @@ Milestone branches inherit the previous integrated head. No changes to main or d
 
 - Active feature branch: `feat/m5-schema-designer`.
 - Integration branch: `feat/m5-m10-integration`.
-- Next task: extend bounded metadata discovery in the existing SQLite driver, preserve raw DDL and expose schema versions; retain old IPC compatibility.
-- Verification: not run; see `docs/PENDING_VALIDATION.md` when created.
+- Last known implementation commit: `2d8f32f943ad5a2f722e2db5690aed7d46c33e02`.
+- M5.1: bounded original DDL, schema cookie, table options, foreign keys and index terms implemented; lossless parsing/dependency graph still pending. No migration is authorized by this slice.
+- M5.3: read-only Explorer DDL/metadata display implemented; mutation operations pending.
+- Verification: SQL smoke check executed; Rust/TypeScript/desktop checks pending. See [pending validation](PENDING_VALIDATION.md).
+- Next executable task: verify this slice locally with `cargo check -p anandb-driver-sqlite`, `cargo test -p anandb-driver-sqlite` and `pnpm typecheck`; complete M5.1 dependency/identity safety, then M5.2.
+- M6–M10 remain PLANNED. No release, PR merge, or dev/main update.
+
+## Implementation commits
+
+| SHA | Scope |
+|---|---|
+| `61d3bd40e75c3e72e449be10f8a04ac05e9fe284` | Task register |
+| `0c533b606f54eff3412dcc7ea70a594371ae9088` | Driver metadata and Rust test |
+| `43d68ffb8476ccb055ee9a63f1101b47a9991b4d` | TypeScript IPC contract |
+| `1329d1ad505d2cf628f0111cb4ad84a8b8f31e4c` | Runtime IPC validation |
+| `f398d5c6392fa2d6d614a84f9ffb9100dd6e33e3` | IPC regression tests |
+| `2d8f32f943ad5a2f722e2db5690aed7d46c33e02` | Explorer metadata display |
+| `e89146cd7c9cacdb856e33371554eed53b819e46` | M5 architecture |
+| `ec14e097c4a08fda4da654aa8a66bf291be1f618` | M5 roadmap |
+| `13e036608e95ac0b34124c9df9690c212ea8a097` | Pending verification |
+
