@@ -46,7 +46,7 @@ jobs:
           node-version: "24"
       - uses: actions/download-artifact@v4
         with:
-          pattern: anandb-*
+          pattern: anandb-packages-*
           path: signed-packages
       - name: Assemble stable update manifest
         run: node scripts/release/make-manifest.mjs signed-packages release-manifest

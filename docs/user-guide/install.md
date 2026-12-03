@@ -1,6 +1,6 @@
 # 安装、升级与恢复
 
-发布工程的工件可在维护者授权发布后从 GitHub Releases 下载。Actions 里的构建工件用于测试，应按运行记录核对签名和状态。先确认系统和处理器架构，再从同次构建的 `SHA256SUMS-*.txt` 核对校验值。 [AnAnDBStudio Releases](https://github.com/ananwanan/AnAnDBStudio/releases)
+发布工程的工件可在维护者授权发布后从 GitHub Releases 下载。Actions 里的构建工件用于测试，应按运行记录核对签名和状态。先确认系统和处理器架构，再从同一 Release 的 `SHA256SUMS.txt` 或验证工件中的 `SHA256SUMS-*.txt` 核对校验值。 [AnAnDBStudio Releases](https://github.com/ananwanan/AnAnDBStudio/releases)
 
 | 系统 | 安装方式 |
 | --- | --- |

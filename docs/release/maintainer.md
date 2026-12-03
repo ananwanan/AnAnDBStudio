@@ -27,7 +27,9 @@ macOS 的 DMG 内为 `.app`。如需本地准备通用包，先安装 Apple Sili
 | macOS | Secrets `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_API_ISSUER`、`APPLE_API_KEY` 和 `APPLE_API_KEY_BASE64`。后者为 Base64 编码的公证 API 私钥内容；工作流写入 runner 的临时目录并在结束后清理。 |
 | 更新签名 | Secrets `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。Variables `ANANDB_UPDATE_PUBLIC_KEY` 和 `ANANDB_UPDATE_URL`。清单 URL 可为 `https://github.com/ananwanan/AnAnDBStudio/releases/latest/download/latest.json`。 |
 
-签名更新使用独立的更新包签名和平台代码签名，两者均需验证。GitHub Release 里的包文件名必须和 `latest.json` 一致；保留版本绑定的签名和 SHA-256 文件。AppImage、MSI、NSIS 和 Mac app 采用各自更新包。deb、rpm 通过原包渠道升级。
+签名更新使用独立的更新包签名和平台代码签名，两者均需验证。GitHub Release 里的包文件名必须和 `latest.json` 一致；保留版本绑定的签名和 SHA-256 文件。清单任务重新计算各 runner 上传的安装包和签名的 SHA-256，校验架构与格式完整性，并生成 `latest.json` 和覆盖所有待发布文件的 `SHA256SUMS.txt`。
+
+准备 Release 时，从 `anandb-packages-*` 工件中提取安装包和对应 `.sig` 文件，从 `anandb-release-manifest` 工件中提取 `latest.json`、`SHA256SUMS.txt`，置于同一目录。运行 `sha256sum --check SHA256SUMS.txt` 或等价系统命令，然后使用清单里的原文件名上传。各平台的 `SHA256SUMS-*.txt` 用于 Actions 工件核对。AppImage、MSI、NSIS 和 Mac app 采用各自更新包。deb、rpm 通过原包渠道升级。
 
 ## 发布前各项验证
 
