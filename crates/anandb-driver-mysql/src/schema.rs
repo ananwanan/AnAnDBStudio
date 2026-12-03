@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anandb_core::{
-    BrowseRequest, DatabaseError, ForeignKey, SchemaColumn, SchemaObject, SchemaObjectKind,
-    SchemaSnapshot,
+    BrowseRequest, DatabaseError, Dialect, ForeignKey, SchemaColumn, SchemaObject,
+    SchemaObjectKind, SchemaSnapshot,
 };
 use mysql_async::{Conn, Params, Row, Value, from_row_opt, prelude::*};
 
@@ -71,6 +71,18 @@ type ColumnRow = (
 );
 type ForeignKeyRow = (String, String, String, String, String, String, String);
 type RelatedObjectRow = (String, String, Option<String>, Option<String>);
+type IndexRow = (
+    String,
+    String,
+    String,
+    u8,
+    u16,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<u64>,
+    Option<String>,
+);
 
 impl From<TableRow> for TableMetadata {
     fn from((namespace, name, table_type, engine, collation, charset): TableRow) -> Self {
@@ -110,7 +122,11 @@ impl ColumnMetadata {
     }
 }
 
-pub(crate) async fn read(connection: &mut Conn) -> Result<SchemaSnapshot, OperationError> {
+pub(crate) async fn read(
+    connection: &mut Conn,
+    dialect: Dialect,
+    version: (u16, u16, u16),
+) -> Result<SchemaSnapshot, OperationError> {
     let mut budget = MAX_METADATA_BYTES;
     let namespaces = read_rows::<(String,)>(
         connection,
@@ -169,6 +185,11 @@ pub(crate) async fn read(connection: &mut Conn) -> Result<SchemaSnapshot, Operat
     .await?
     {
         if let Some(table) = by_table.get_mut(&(row.0.clone(), row.1.clone())) {
+            for (key, value) in [("charset", row.7.as_ref()), ("collation", row.8.as_ref()), ("extra", Some(&row.9))] {
+                if let Some(value) = value.filter(|text| !text.is_empty()) {
+                    table.attributes.insert(format!("column.{}.{key}", row.2), value.clone());
+                }
+            }
             table.columns.push(ColumnMetadata::from_row(row).to_schema_column());
         }
     }
@@ -216,13 +237,65 @@ pub(crate) async fn read(connection: &mut Conn) -> Result<SchemaSnapshot, Operat
     }
 
     let mut objects: Vec<_> = by_table.into_values().collect();
+    let expression = if dialect == Dialect::MySql && version >= (8, 0, 13) {
+        "EXPRESSION"
+    } else {
+        "NULL"
+    };
+    let index_query = format!(
+        "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME,
+            COLLATION, INDEX_TYPE, SUB_PART, {expression} FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA {SCHEMAS} ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+    );
+    let mut indexes = BTreeMap::new();
+    for (
+        namespace,
+        table,
+        name,
+        non_unique,
+        position,
+        column,
+        direction,
+        algorithm,
+        prefix,
+        expression,
+    ) in
+        read_rows::<IndexRow>(connection, &index_query, vec![], MAX_DETAILS, &mut budget).await?
+    {
+        let index = indexes
+            .entry((namespace.clone(), table.clone(), name.clone()))
+            .or_insert_with(|| SchemaObject {
+                namespace,
+                parent: Some(table),
+                name,
+                kind: SchemaObjectKind::Index,
+                definition: None,
+                columns: Vec::new(),
+                foreign_keys: Vec::new(),
+                attributes: BTreeMap::from([
+                    ("unique".into(), (non_unique == 0).to_string()),
+                    ("algorithm".into(), algorithm),
+                ]),
+            });
+        for (key, value) in [
+            ("column", column),
+            ("direction", direction),
+            ("prefix", prefix.map(|value| value.to_string())),
+            ("expression", expression),
+        ] {
+            if let Some(value) = value {
+                index
+                    .attributes
+                    .insert(format!("term.{position}.{key}"), value);
+            }
+        }
+    }
+    if indexes.len() + objects.len() > MAX_OBJECTS {
+        return Err(DatabaseError::limit("MySQL catalog exceeds the 2048-object limit").into());
+    }
+    objects.extend(indexes.into_values());
+
     for (kind, select, scope, order_by) in [
-        (
-            SchemaObjectKind::Index,
-            "SELECT DISTINCT TABLE_SCHEMA, INDEX_NAME, TABLE_NAME, NULL FROM information_schema.STATISTICS",
-            "TABLE_SCHEMA",
-            "TABLE_SCHEMA, TABLE_NAME, INDEX_NAME",
-        ),
         (
             SchemaObjectKind::Constraint,
             "SELECT TABLE_SCHEMA, CONSTRAINT_NAME, TABLE_NAME, CONSTRAINT_TYPE FROM information_schema.TABLE_CONSTRAINTS",

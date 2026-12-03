@@ -146,7 +146,11 @@ impl DdlRequest {
         dialect: Dialect,
         version: (u16, u16, u16),
     ) -> Result<DdlPlan, DatabaseError> {
-        let target = qualified(&self.namespace, &self.name)?;
+        let target = if matches!(self.change, DdlChange::CreateDatabase { .. }) {
+            identifier(&self.name)?
+        } else {
+            qualified(&self.namespace, &self.name)?
+        };
         let alter = |suffix| format!("ALTER TABLE {target} {suffix}");
         let (sql, risk, expected_kind) = match &self.change {
             DdlChange::CreateDatabase { charset, collation } => {

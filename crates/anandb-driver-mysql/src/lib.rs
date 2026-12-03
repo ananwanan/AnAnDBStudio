@@ -331,8 +331,10 @@ impl DatabaseConnection for MySqlConnection {
     }
 
     fn schema(&mut self) -> Result<SchemaSnapshot, DatabaseError> {
-        self.run(SERVICE_TIMEOUT, async |connection| {
-            schema::read(connection).await
+        let dialect = self.info.dialect;
+        let version = self.server_version;
+        self.run(SERVICE_TIMEOUT, async move |connection| {
+            schema::read(connection, dialect, version).await
         })
     }
 
