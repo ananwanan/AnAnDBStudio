@@ -12,11 +12,11 @@
 
 ## PostgreSQL
 
-连接前准备主机、端口、数据库名、用户名和具备适当权限的账号。PostgreSQL 默认端口为 5432。远程连接应使用校验证书和服务器名的 TLS 配置。连接后按 schema 查找对象，并用限定名区分同名表。服务器扩展类型、会话级 `search_path` 与连接账号权限会影响可见对象和编辑能力。 [PostgreSQL 适配与限制](../architecture/M7-postgresql.md)
+在「新建连接」切到「远程数据库」，选择 PostgreSQL，输入主机、端口、数据库名和用户名。默认端口为 5432。生产连接应使用验证证书及服务器名的 TLS 配置。连接后按 schema 查找对象、查看定义、打开 SQL 查询或分页浏览。浏览页使用只读网格。服务器扩展类型、会话级 `search_path` 和账号权限会影响可见对象。 [PostgreSQL 适配与限制](../architecture/M7-postgresql.md)
 
 ## MySQL 和 MariaDB
 
-连接前准备服务器类型、主机、端口、数据库名、用户名和证书配置。默认端口为 3306。通过服务器版本确认 MySQL 或 MariaDB，操作能力还受存储引擎和 SQL Mode 影响。使用 `EXPLAIN` 查看计划。数据修改应使用具备事务能力和可靠行身份的表。DDL 可能触发服务器隐式提交，结构变更前阅读迁移预览。 [MySQL 和 MariaDB 适配与限制](../architecture/M8-mysql-mariadb.md)
+在「新建连接」切到「远程数据库」，选择 MySQL 或 MariaDB，默认端口为 3306。连接后可查看服务器版本、浏览对象和分页数据，或在 SQL 标签执行语句。使用 `EXPLAIN` 查看计划。驱动根据实际版本、存储引擎及 SQL Mode 决定能力。桌面浏览页使用只读网格。手动执行 DDL 前检查数据恢复路径，因为服务器可能隐式提交。 [MySQL 和 MariaDB 适配与限制](../architecture/M8-mysql-mariadb.md)
 
 ## SQL IDE
 
