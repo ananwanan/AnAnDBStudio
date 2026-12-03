@@ -81,7 +81,23 @@ export interface SqliteSchemaSnapshot {
     readonly objects: readonly SqliteSchemaObject[];
 }
 
+export interface SqliteSchemaIdentity {
+    readonly schema: "main";
+    readonly kind: SqliteSchemaObjectKind;
+    readonly name: string;
+}
+
+export interface SqliteTableDependencyImpact {
+    readonly schemaVersion: number;
+    readonly table: SqliteSchemaIdentity;
+    readonly owned: readonly SqliteSchemaIdentity[];
+    readonly referencingTables: readonly SqliteSchemaIdentity[];
+    readonly unresolvedSqlObjects: readonly SqliteSchemaIdentity[];
+    readonly dependenciesComplete: boolean;
+}
+
 export interface IpcCommands {
+    get_sqlite_table_dependencies: { args: { id: string; table: string }; result: SqliteTableDependencyImpact };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };
     poll_sqlite_query: { args: { id: string; jobId: string }; result: QueryJob };
     open_sqlite_table_result: { args: { id: string; request: TableRequest; timeoutMs: number; countRows?: boolean }; result: ResultInfo };
