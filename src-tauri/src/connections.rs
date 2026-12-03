@@ -2,7 +2,7 @@
 //! Registry locks are never held while waiting for a database worker.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anandb_driver_sqlite::browse::{BrowseError, BrowseErrorKind, Page, ResultInfo, TableRequest};
@@ -31,6 +31,7 @@ struct ManagedConnection {
 #[derive(Default)]
 pub struct ConnectionManager {
     next_id: AtomicU64,
+    shutting_down: AtomicBool,
     connections: Mutex<BTreeMap<u64, ManagedConnection>>,
 }
 
@@ -58,6 +59,12 @@ impl ConnectionManager {
         })?;
 
         let mut entries = self.connections.lock().map_err(|_| internal_error())?;
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(AppError::new(
+                AppErrorCode::ConnectionBusy,
+                "The application is shutting down",
+            ));
+        }
         if entries.len() >= MAX_CONNECTIONS {
             return Err(AppError::new(
                 AppErrorCode::ConnectionLimitReached,
@@ -200,6 +207,7 @@ impl ConnectionManager {
 
     /// Drain the registry without holding its lock during worker shutdown.
     pub(crate) fn close_all(&self) -> bool {
+        self.shutting_down.store(true, Ordering::Release);
         let entries = if let Ok(mut entries) = self.connections.lock() {
             std::mem::take(&mut *entries)
         } else {
@@ -328,6 +336,24 @@ mod tests {
         assert_eq!(registry.list().unwrap(), vec![second.clone()]);
         registry.close(second.id).unwrap();
         assert!(registry.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn shutdown_drains_handles_and_prevents_new_connections() {
+        let fixture = Fixture::new();
+        let registry = ConnectionManager::default();
+        registry.open_existing(fixture.path(), false).unwrap();
+        registry.open_existing(fixture.path(), true).unwrap();
+
+        assert!(registry.close_all());
+        assert!(registry.list().unwrap().is_empty());
+        assert_eq!(
+            registry
+                .open_existing(fixture.path(), true)
+                .unwrap_err()
+                .code,
+            AppErrorCode::ConnectionBusy
+        );
     }
 
     #[test]

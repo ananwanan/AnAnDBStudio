@@ -1,5 +1,5 @@
 
-import { Database, FileCode2, Plus } from "lucide-react";
+import { FileCode2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AboutButton } from "@/components/app-info/AboutButton";
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -42,7 +42,7 @@ export function AppHeader({
         <header className="shrink-0 border-b bg-card">
             <div className="flex h-12 items-center justify-between gap-3 px-4">
                 <div className="flex min-w-0 items-center gap-2">
-                    <Database className="size-5 shrink-0 text-primary" />
+                    <img src="/anandb-icon.png" alt="" className="size-6 shrink-0" />
                     <span className="truncate text-sm font-semibold">
                         AnAnDB Studio
                     </span>
