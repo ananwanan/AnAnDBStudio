@@ -12,6 +12,14 @@ The existing IPC v1 command returns additive fields. Older payloads remain reada
 
 Raw DDL is retained rather than parsed into an incomplete editable model. The review flag is conservative for every object with DDL. CHECK, generated expressions, column collations not exposed by indexes, named constraints, deferrability, AUTOINCREMENT and trigger/view dependencies still need lossless parsing or explicit migration refusal. The schema cookie is not a secure fingerprint or a monotonic revision. Migration authorization must also verify expected object DDL and dependencies under the write lock.
 
+## Dependency inspection and structural identity (verification pending)
+
+The driver computes a bounded, per-table report from the existing main-schema snapshot, using SQLite ASCII case-insensitive identifier matching. It separates owned indexes/triggers, inbound foreign keys, and unresolved view/trigger SQL. Virtual/shadow tables and unresolved SQL cause the dependency-completeness flag to be false. This is intentionally not a lossless SQL dependency parser.
+
+The additive IPC v1 command `get_sqlite_table_dependencies(id, table)` uses the existing connection worker; it does not open a separate handle or perform writes. The frontend validates identifiers, object kinds, count/byte limits, and contradictory completeness claims. Explorer displays one on-demand report with its observed schema cookie. The report is advisory, not migration authorization.
+
+`read_schema_in_transaction` reads the entire snapshot inside an existing caller-owned transaction without committing it. `matches_structure` compares all snapshot fields, including original DDL and relation metadata, not only the schema cookie. Future migration execution must obtain BEGIN IMMEDIATE before comparison and retain the transaction through mutation. No mutation or backup is implemented by this slice.
+
 ## Planned (not implemented)
 
 The Table Designer will hold a separate draft and a structured change set, using driver-generated SQL. A migration plan must include risk, object identity, expected source snapshot, mapping and dependency handling. The worker will serialize migration with editing and querying; read-only and open manual transactions are rejected. Unsupported constructs fail closed. SQLite table rebuild, backup, sequence restoration, cancellation, validation and draft invalidation are not implemented by this metadata change.
