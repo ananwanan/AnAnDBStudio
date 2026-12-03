@@ -153,9 +153,6 @@ impl MySqlConnection {
         }
         let plan = self.plan_ddl(&request)?;
         self.isolated(async |connection| {
-            connection
-                .query_drop("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'")
-                .await?;
             if let Some(kind) = plan.expected_kind {
                 let actual =
                     schema::definition(connection, &request.namespace, kind, &request.name).await?;
@@ -166,7 +163,29 @@ impl MySqlConnection {
                     .into());
                 }
             }
-            connection.query_drop(&plan.sql).await?;
+            if matches!(request.change, ddl::DdlChange::ReplaceView { .. }) {
+                let metadata: Option<(bool, String, String)> = connection.exec_first(
+                    "SELECT BINARY DEFINER = CURRENT_USER(), CHARACTER_SET_CLIENT, COLLATION_CONNECTION
+                     FROM information_schema.VIEWS WHERE BINARY TABLE_SCHEMA = ? AND BINARY TABLE_NAME = ?",
+                    (&request.namespace, &request.name),
+                ).await?;
+                let Some((true, charset, collation)) = metadata else {
+                    return Err(DatabaseError::invalid("Replacing a view requires its own definer account").into());
+                };
+                if charset != "utf8mb4" {
+                    return Err(DatabaseError::invalid("Replacing this view requires preserving its client character set in the SQL editor").into());
+                }
+                connection.exec_drop("SET SESSION collation_connection = ?", (collation,)).await?;
+            }
+            if plan.prepare_required {
+                connection
+                    .query_drop(format!("USE {}", schema::identifier(&request.namespace)?))
+                    .await?;
+                // The server rejects scripts in PREPARE, including extra statements after AS SELECT.
+                connection.exec_drop(&plan.sql, ()).await?;
+            } else {
+                connection.query_drop(&plan.sql).await?;
+            }
             Ok(())
         })?;
         Ok(plan)
@@ -194,10 +213,16 @@ impl MySqlConnection {
             let mut connection = timeout(SERVICE_TIMEOUT, Conn::new(options))
                 .await
                 .map_err(|_| {
-                    DatabaseError::new(ErrorKind::TimedOut, "MySQL edit connection timed out")
+                    DatabaseError::new(ErrorKind::TimedOut, "MySQL auxiliary connection timed out")
                 })?
                 .map_err(connect_error)?;
-            let result = tokio::time::timeout_at(deadline, operation(&mut connection)).await;
+            let result = tokio::time::timeout_at(deadline, async {
+                connection
+                    .query_drop("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'")
+                    .await?;
+                operation(&mut connection).await
+            })
+            .await;
             let _ = timeout(Duration::from_millis(100), connection.disconnect()).await;
             Ok(result)
         })?;
@@ -361,7 +386,7 @@ impl DatabaseConnection for MySqlConnection {
         kind: SchemaObjectKind,
         name: &str,
     ) -> Result<Option<String>, DatabaseError> {
-        self.run(SERVICE_TIMEOUT, async |connection| {
+        self.isolated(async |connection| {
             schema::definition(connection, namespace, kind, name).await
         })
     }
@@ -422,7 +447,12 @@ fn query_error(error: mysql_async::Error) -> DatabaseError {
         mysql_async::Error::Server(error) => {
             let mut database_error = DatabaseError::new(
                 ErrorKind::QueryFailed,
-                format!("MySQL server error {} ({})", error.code, error.state),
+                if error.code == 1419 {
+                    "MySQL binary logging policy denied trigger or routine creation (1419)"
+                        .to_owned()
+                } else {
+                    format!("MySQL server error {} ({})", error.code, error.state)
+                },
             );
             database_error.sql_state = Some(error.state);
             database_error

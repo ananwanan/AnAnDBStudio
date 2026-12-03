@@ -115,8 +115,10 @@ export function RemoteExplorer({ openQuery, openTable, openPostgresDesigner }: P
           (!term || `${object.name} ${object.kind}`.toLocaleLowerCase().includes(term)));
         return <details key={namespace} open={!!term}>
           <summary className="cursor-pointer p-1 font-semibold">{namespace}</summary>
-          {canDesign && <Button size="xs" variant="ghost" disabled={busy}
-            onClick={() => setDesigner({ kind: "createTable", namespace })}>建表</Button>}
+          {canDesign && <div>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setDesigner({ kind: "createTable", namespace })}>建表</Button>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setDesigner({ kind: "createView", namespace })}>创建视图</Button>
+          </div>}
           <ul className="ml-2 border-l pl-2">
             {objects.map(object => <li key={`${object.kind}:${object.parent ?? ""}:${object.name}`} className="mb-1">
               <div className="break-all">{object.name} <span className="text-muted-foreground">{object.kind}</span></div>

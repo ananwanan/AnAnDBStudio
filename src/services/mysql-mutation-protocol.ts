@@ -20,6 +20,9 @@ export type MySqlDdlChange =
   | ({ kind: "createDatabase" } & TableOptions)
   | ({ kind: "createTable"; columns: MySqlColumnDefinition[]; primaryKey: string[]; engine: "innoDb" | "myIsam" | "memory" } & TableOptions)
   | { kind: "renameTable"; newName: string }
+  | { kind: "createView" | "replaceView"; selectSql: string }
+  | { kind: "createTrigger"; triggerName: string; event: "beforeInsert" | "beforeUpdate"; column: string;
+      value: { type: "null" } | { type: "integer" | "text"; value: string } }
   | { kind: "dropTable" | "dropView" | "dropTrigger" }
   | { kind: "addColumn"; column: MySqlColumnDefinition }
   | { kind: "renameColumn"; column: string; newName: string }

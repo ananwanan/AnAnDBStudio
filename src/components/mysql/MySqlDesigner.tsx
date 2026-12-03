@@ -7,7 +7,7 @@ import {
 } from "@/services/mysql-mutations";
 
 export type DesignerTarget =
-  | { kind: "createDatabase" | "createTable"; namespace: string }
+  | { kind: "createDatabase" | "createTable" | "createView"; namespace: string }
   | { kind: "object"; namespace: string; object: RemoteSchemaObject };
 
 interface Props {
@@ -24,7 +24,7 @@ type ReferenceAction = Extract<MySqlDdlChange, { kind: "addForeignKey" }>["onDel
 const control = "w-full min-w-0 rounded border bg-background px-2 py-1";
 const labels: Record<Kind, string> = {
   createDatabase: "创建数据库", createTable: "建表", renameTable: "重命名表", dropTable: "删除表",
-  dropView: "删除视图", dropTrigger: "删除触发器", addColumn: "新增字段", renameColumn: "重命名字段",
+  createView: "创建视图", replaceView: "修改视图", createTrigger: "创建触发器", dropView: "删除视图", dropTrigger: "删除触发器", addColumn: "新增字段", renameColumn: "重命名字段",
   dropColumn: "删除字段", createIndex: "创建索引", dropIndex: "删除索引",
   addForeignKey: "添加外键", dropForeignKey: "删除外键",
 };
@@ -32,9 +32,9 @@ const labels: Record<Kind, string> = {
 function operations(target: DesignerTarget): Kind[] {
   if (target.kind !== "object") return [target.kind];
   switch (target.object.kind) {
-    case "view": return ["dropView"];
+    case "view": return ["replaceView", "dropView"];
     case "trigger": return ["dropTrigger"];
-    default: return ["renameTable", "addColumn", "renameColumn", "dropColumn", "createIndex", "dropIndex", "addForeignKey", "dropForeignKey", "dropTable"];
+    default: return ["renameTable", "addColumn", "renameColumn", "dropColumn", "createIndex", "dropIndex", "addForeignKey", "dropForeignKey", "createTrigger", "dropTable"];
   }
 }
 
@@ -94,7 +94,7 @@ export function MySqlDesigner({ connection, target, onClose, onApplied }: Props)
   const [review, setReview] = useState<{ request: MySqlDdlRequest; plan: MySqlDdlPlan }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const isNew = kind === "createTable" || kind === "createDatabase";
+  const isNew = kind === "createTable" || kind === "createDatabase" || kind === "createView";
   const object = target.kind === "object" ? target.object : undefined;
   const heading = object ? `${object.namespace}.${object.name}` : labels[kind];
 
@@ -111,6 +111,15 @@ export function MySqlDesigner({ connection, target, onClose, onApplied }: Props)
         change = { kind, ...options }; break;
       case "createTable":
         change = { kind, columns, primaryKey: primaryKey.map(index => columns[index].name), engine: text("engine") as Engine, ...options }; break;
+      case "createView":
+      case "replaceView":
+        change = { kind, selectSql: text("selectSql") }; break;
+      case "createTrigger": {
+        const type = text("literalType") as "null" | "integer" | "text";
+        change = { kind, triggerName: text("triggerName"), event: text("event") as "beforeInsert" | "beforeUpdate",
+          column: text("column"), value: type === "null" ? { type } : { type, value: text("literalValue") } };
+        break;
+      }
       case "renameTable":
         change = { kind, newName: text("newName") }; break;
       case "renameColumn":
@@ -174,10 +183,26 @@ export function MySqlDesigner({ connection, target, onClose, onApplied }: Props)
           </select>
         </label>}
         {isNew && <label>名称<input className={control} name="name" required maxLength={64} /></label>}
-        {isNew && <div className="grid grid-cols-2 gap-2">
+        {(kind === "createTable" || kind === "createDatabase") && <div className="grid grid-cols-2 gap-2">
           <label>字符集<input className={control} name="charset" placeholder="utf8mb4" /></label>
           <label>排序规则<input className={control} name="collation" placeholder="utf8mb4_bin" /></label>
         </div>}
+        {(kind === "createView" || kind === "replaceView") && <label>查询
+          <textarea className={control} name="selectSql" rows={4} maxLength={262144} required placeholder="SELECT …" />
+        </label>}
+        {kind === "createTrigger" && <>
+          <label>触发器名称<input className={control} name="triggerName" required maxLength={64} /></label>
+          <label>事件<select className={control} name="event">
+            <option value="beforeInsert">BEFORE INSERT</option><option value="beforeUpdate">BEFORE UPDATE</option>
+          </select></label>
+          <label>赋值字段<select className={control} name="column">
+            {object?.columns.map(column => <option key={column.name}>{column.name}</option>)}
+          </select></label>
+          <label>值类型<select className={control} name="literalType">
+            <option value="text">TEXT</option><option value="integer">INTEGER</option><option value="null">NULL</option>
+          </select></label>
+          <label>常量<input className={control} name="literalValue" maxLength={65536} /></label>
+        </>}
         {(kind === "renameTable" || kind === "renameColumn") &&
           <label>新名称<input className={control} name="newName" required maxLength={64} /></label>}
         {(kind === "renameColumn" || kind === "dropColumn") && <label>字段<select className={control} name="column">

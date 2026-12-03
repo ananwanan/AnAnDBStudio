@@ -93,9 +93,6 @@ pub(crate) async fn apply(
     request: EditRequest,
 ) -> Result<EditSummary, OperationError> {
     connection
-        .query_drop("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'")
-        .await?;
-    connection
         .query_drop("SET SESSION time_zone = '+00:00'")
         .await?;
     let target = schema::qualified(&request.namespace, &request.table)?;

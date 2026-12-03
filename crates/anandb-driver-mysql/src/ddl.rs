@@ -66,7 +66,19 @@ pub enum DdlChange {
     DropForeignKey {
         constraint_name: String,
     },
+    CreateView {
+        select_sql: String,
+    },
+    ReplaceView {
+        select_sql: String,
+    },
     DropView,
+    CreateTrigger {
+        trigger_name: String,
+        event: TriggerEvent,
+        column: String,
+        value: TriggerValue,
+    },
     DropTrigger,
 }
 
@@ -120,6 +132,26 @@ pub enum ReferentialAction {
     NoAction,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TriggerEvent {
+    BeforeInsert,
+    BeforeUpdate,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    content = "value",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+pub enum TriggerValue {
+    Null,
+    Integer(String),
+    Text(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DdlRisk {
@@ -138,6 +170,8 @@ pub struct DdlPlan {
     pub recovery: &'static str,
     #[serde(skip)]
     pub(crate) expected_kind: Option<SchemaObjectKind>,
+    #[serde(skip)]
+    pub(crate) prepare_required: bool,
 }
 
 impl DdlRequest {
@@ -332,11 +366,52 @@ impl DdlRequest {
                 DdlRisk::DefinitionChange,
                 Some(SchemaObjectKind::Table),
             ),
+            DdlChange::CreateView { select_sql } => {
+                validate_view_query(select_sql)?;
+                (
+                    format!("CREATE SQL SECURITY INVOKER VIEW {target} AS {select_sql}"),
+                    DdlRisk::DefinitionChange,
+                    None,
+                )
+            }
+            DdlChange::ReplaceView { select_sql } => {
+                validate_view_query(select_sql)?;
+                let (algorithm, security, check) =
+                    view_options(self.expected_definition.as_deref())?;
+                (
+                    format!(
+                        "CREATE OR REPLACE ALGORITHM={algorithm} DEFINER=CURRENT_USER SQL SECURITY {security} VIEW {target} AS {select_sql}{check}"
+                    ),
+                    DdlRisk::DefinitionChange,
+                    Some(SchemaObjectKind::View),
+                )
+            }
             DdlChange::DropView => (
                 format!("DROP VIEW {target}"),
                 DdlRisk::DefinitionChange,
                 Some(SchemaObjectKind::View),
             ),
+            DdlChange::CreateTrigger {
+                trigger_name,
+                event,
+                column,
+                value,
+            } => {
+                let trigger = qualified(&self.namespace, trigger_name)?;
+                let column = identifier(column)?;
+                let event = match event {
+                    TriggerEvent::BeforeInsert => "BEFORE INSERT",
+                    TriggerEvent::BeforeUpdate => "BEFORE UPDATE",
+                };
+                let value = render_trigger_value(value)?;
+                (
+                    format!(
+                        "CREATE TRIGGER {trigger} {event} ON {target} FOR EACH ROW SET NEW.{column} = {value}"
+                    ),
+                    DdlRisk::DefinitionChange,
+                    Some(SchemaObjectKind::Table),
+                )
+            }
             DdlChange::DropTrigger => (
                 format!("DROP TRIGGER {target}"),
                 DdlRisk::DefinitionChange,
@@ -360,7 +435,96 @@ impl DdlRequest {
             affected_object: target,
             recovery: "Run one statement on a separate session. Review the current definition after interruption and use a verified backup for data recovery.",
             expected_kind,
+            prepare_required: matches!(
+                self.change,
+                DdlChange::CreateView { .. } | DdlChange::ReplaceView { .. }
+            ),
         })
+    }
+}
+
+fn validate_view_query(query: &str) -> Result<(), DatabaseError> {
+    let first = query.split_whitespace().next();
+    if query.contains('\0')
+        || !first.is_some_and(|word| {
+            word.eq_ignore_ascii_case("SELECT") || word.eq_ignore_ascii_case("WITH")
+        })
+    {
+        return Err(DatabaseError::invalid(
+            "A view query must begin with SELECT or WITH",
+        ));
+    }
+    Ok(())
+}
+
+fn view_options(
+    definition: Option<&str>,
+) -> Result<(&'static str, &'static str, &'static str), DatabaseError> {
+    let invalid = || DatabaseError::invalid("The reviewed view definition could not be preserved");
+    let source = definition.ok_or_else(invalid)?.trim_end();
+    let prefix = source
+        .strip_prefix("CREATE ALGORITHM=")
+        .ok_or_else(invalid)?;
+    let (algorithm, options) = prefix.split_once(" DEFINER=").ok_or_else(invalid)?;
+    let algorithm = match algorithm {
+        "MERGE" => "MERGE",
+        "TEMPTABLE" => "TEMPTABLE",
+        "UNDEFINED" => "UNDEFINED",
+        _ => return Err(invalid()),
+    };
+    // The server quotes decoded identifiers. Scan both account atoms before reading keywords.
+    let options = after_quoted_identifier(options)
+        .and_then(|tail| tail.strip_prefix('@'))
+        .and_then(after_quoted_identifier)
+        .ok_or_else(invalid)?;
+    let security = if options.starts_with(" SQL SECURITY INVOKER VIEW ") {
+        "INVOKER"
+    } else if options.starts_with(" SQL SECURITY DEFINER VIEW ") {
+        "DEFINER"
+    } else {
+        return Err(invalid());
+    };
+    let upper = source.to_ascii_uppercase();
+    let check = if upper.ends_with(" WITH LOCAL CHECK OPTION") {
+        " WITH LOCAL CHECK OPTION"
+    } else if upper.ends_with(" WITH CASCADED CHECK OPTION")
+        || upper.ends_with(" WITH CHECK OPTION")
+    {
+        " WITH CASCADED CHECK OPTION"
+    } else {
+        ""
+    };
+    Ok((algorithm, security, check))
+}
+
+fn after_quoted_identifier(input: &str) -> Option<&str> {
+    let tail = input.strip_prefix('`')?;
+    let mut bytes = tail.bytes().enumerate().peekable();
+    while let Some((index, byte)) = bytes.next() {
+        if byte == b'`' {
+            if bytes.peek().is_some_and(|(_, byte)| *byte == b'`') {
+                bytes.next();
+            } else {
+                return Some(&tail[index + 1..]);
+            }
+        }
+    }
+    None
+}
+
+fn render_trigger_value(value: &TriggerValue) -> Result<String, DatabaseError> {
+    match value {
+        TriggerValue::Null => Ok("NULL".into()),
+        TriggerValue::Integer(value) => value
+            .parse::<i64>()
+            .map(|value| value.to_string())
+            .map_err(|_| DatabaseError::invalid("Trigger integer must be a signed 64-bit value")),
+        TriggerValue::Text(value) if value.len() <= anandb_core::MAX_CELL_BYTES => {
+            // Hexadecimal text literals do not depend on the session's backslash mode.
+            let hex = crate::values::hex(value.as_bytes());
+            Ok(format!("CONVERT(X'{hex}' USING utf8mb4)"))
+        }
+        TriggerValue::Text(_) => Err(DatabaseError::limit("Trigger text exceeds 64 KiB")),
     }
 }
 

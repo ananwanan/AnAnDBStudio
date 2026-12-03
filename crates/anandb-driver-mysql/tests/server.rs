@@ -407,3 +407,76 @@ fn reconstructs_ordinary_mysql_table_from_show_create() {
     assert_eq!(source_object.attributes["engine"], "InnoDB");
     query(&mut connection, &format!("DROP TABLE `{source}`"));
 }
+
+#[test]
+#[ignore = "requires an authorized MySQL or MariaDB fixture"]
+fn creates_and_replaces_a_security_invoker_view_and_rejects_additional_statements() {
+    use anandb_driver_mysql::ddl::{DdlChange, DdlRequest};
+
+    let (mut connection, namespace) = fixture();
+    let suffix = std::process::id();
+    let table = format!("anandb_design_table_{suffix}");
+    let view = format!("anandb_design_view_{suffix}");
+
+    query(
+        &mut connection,
+        &format!(
+            "DROP VIEW IF EXISTS `{view}`; DROP TABLE IF EXISTS `{table}`; CREATE TABLE `{table}` (id INT PRIMARY KEY, label VARCHAR(40)) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4;"
+        ),
+    );
+    let view_change = |sql: String| DdlRequest {
+        namespace: namespace.clone(),
+        name: view.clone(),
+        expected_definition: None,
+        change: DdlChange::CreateView { select_sql: sql },
+    };
+    assert!(
+        connection
+            .apply_ddl(view_change("SELECT 1; SELECT 2".into()), true)
+            .is_err()
+    );
+    connection
+        .apply_ddl(
+            view_change(format!(
+                "SELECT label FROM `{table}` WHERE id >= 1 WITH LOCAL CHECK OPTION"
+            )),
+            true,
+        )
+        .unwrap();
+    let view_ddl = connection
+        .definition(&namespace, SchemaObjectKind::View, &view)
+        .unwrap()
+        .unwrap();
+    assert!(view_ddl.contains("SQL SECURITY INVOKER"));
+    let output = query(
+        &mut connection,
+        &format!("INSERT INTO `{table}` VALUES (1, '用户'); SELECT label FROM `{view}`;"),
+    );
+    assert_eq!(output.0[1].rows[0][0], DatabaseValue::Text("用户".into()));
+    let replace = DdlRequest {
+        namespace: namespace.clone(),
+        name: view.clone(),
+        expected_definition: Some(view_ddl),
+        change: DdlChange::ReplaceView {
+            select_sql: format!("SELECT label FROM `{table}` WHERE id >= 2"),
+        },
+    };
+    let plan = connection.plan_ddl(&replace).unwrap();
+    assert!(plan.sql.contains("SQL SECURITY INVOKER"));
+    assert!(plan.sql.contains("WITH LOCAL CHECK OPTION"));
+    connection.apply_ddl(replace, true).unwrap();
+    let replaced = query(
+        &mut connection,
+        &format!(
+            "INSERT INTO `{table}` VALUES (2, '更新'); SELECT label FROM `{view}` ORDER BY label;",
+        ),
+    );
+    assert_eq!(
+        replaced.0[1].rows,
+        vec![vec![DatabaseValue::Text("更新".into())]]
+    );
+    query(
+        &mut connection,
+        &format!("DROP VIEW `{view}`; DROP TABLE `{table}`;"),
+    );
+}
