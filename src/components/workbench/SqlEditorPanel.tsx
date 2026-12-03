@@ -1,3 +1,4 @@
+import { SqlTools } from "@/components/sql-tools/SqlTools";
 import { openWorkbenchPanel } from "@/lib/workbench-panels";
 import { cancelExecution, executeSql, selectExecution, useSqlExecution } from "@/stores/sql-execution";
 import { Suspense, lazy, useState } from "react";
@@ -20,7 +21,7 @@ const MonacoSqlEditor = lazy(async () => {
 
 export function SqlEditorPanel({ api, containerApi }: IDockviewPanelProps) {
   const { drafts, persistenceError } = useSqlDrafts();
-  const { connections } = useSqliteWorkspace();
+  const { connections, schemas } = useSqliteWorkspace();
   const draft = drafts.find((entry) => entry.id === api.id);
   const executionState = useSqlExecution();
   const execution = executionState.executions[api.id];
@@ -33,6 +34,10 @@ export function SqlEditorPanel({ api, containerApi }: IDockviewPanelProps) {
     return <div role="alert" className="p-4 text-sm">查询草稿不存在，可关闭此标签。</div>;
   }
   const connection = connections.find((item) => item.id === draft.connectionId);
+  const schema = connection ? schemas?.[connection.id] : undefined;
+  const completionItems = schema?.status === "ready" ? schema.snapshot.objects
+    .filter(object => object.kind === "table" || object.kind === "view")
+    .flatMap(object => [object.name, ...object.columns.map(column => column.name)]) : undefined;
   const staleConnection = draft.connectionId !== null && !connection;
 
   const busy = Object.values(executionState.executions).some(item => item.running && item.connectionId === draft.connectionId);
@@ -130,6 +135,8 @@ export function SqlEditorPanel({ api, containerApi }: IDockviewPanelProps) {
           SQL 自动保存失败：{persistenceError}
         </p>
       )}
+      <SqlTools value={draft.sql} selection={selection} running={Boolean(execution?.running)}
+        replaceValue={sql => updateSqlDraftSql(draft.id, sql)} />
       <div className="min-h-0 flex-1">
         <Suspense fallback={<p role="status" className="p-4 text-xs text-muted-foreground">正在加载 Monaco SQL 编辑器…</p>}>
           <MonacoSqlEditor
@@ -139,6 +146,7 @@ export function SqlEditorPanel({ api, containerApi }: IDockviewPanelProps) {
             onRun={run}
             onSelection={(sql, offset) => setSelection({ sql, offset })}
             error={marker}
+            completionItems={completionItems}
           />
         </Suspense>
       </div>
