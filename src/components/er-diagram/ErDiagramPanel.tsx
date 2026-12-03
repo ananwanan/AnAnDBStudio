@@ -3,12 +3,13 @@ import { Button } from "@/components/ui/button";
 import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { saveWorkbenchFile } from "@/services/workbench-files";
 import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
+import { LogicalRelationshipForm } from "./LogicalRelationshipForm";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { restoreDiagramLayout, saveDiagramLayout } from "./diagram-layout";
 import { pngDiagram, svgDiagram } from "./export-diagram";
 import {
   arrangeEntities, graphBounds, NODE_WIDTH, nodeHeight, remoteGraph, sqliteGraph,
-  type Bounds, type Entity, type EntityGraph, type Positions,
+  type Bounds, type Entity, type EntityGraph, type Positions, type Relationship,
 } from "./graph";
 
 const fieldClass = "max-w-52 rounded border border-input bg-background px-2 py-1 text-xs";
@@ -22,6 +23,7 @@ interface DiagramProps {
 export function ErDiagram({ graph, scope, openDesigner }: DiagramProps) {
   const automatic = useMemo(() => arrangeEntities(graph), [graph]);
   const namespaces = useMemo(() => [...new Set(graph.entities.map(entity => entity.namespace))], [graph]);
+  const [logical, setLogical] = useState<Relationship[]>([]);
   const [layout, setLayout] = useState<Positions>({});
   const [view, setView] = useState<Bounds | null>(null);
   const [namespace, setNamespace] = useState("");
@@ -31,14 +33,13 @@ export function ErDiagram({ graph, scope, openDesigner }: DiagramProps) {
   const [error, setError] = useState(false);
   const [working, setWorking] = useState(false);
   const visibleGraph = useMemo(() => {
-    if (!namespace) return graph;
-    const entities = graph.entities.filter(entity => entity.namespace === namespace);
+    const entities = namespace ? graph.entities.filter(entity => entity.namespace === namespace) : graph.entities;
     const ids = new Set(entities.map(entity => entity.id));
     return {
       entities,
-      relationships: graph.relationships.filter(item => ids.has(item.source) && ids.has(item.target)),
+      relationships: [...graph.relationships, ...logical].filter(item => ids.has(item.source) && ids.has(item.target)),
     };
-  }, [graph, namespace]);
+  }, [graph, logical, namespace]);
   const positions = useMemo(() => ({ ...automatic, ...layout }), [automatic, layout]);
   const bounds = useMemo(() => graphBounds(visibleGraph.entities, positions), [visibleGraph, positions]);
   const matches = visibleGraph.entities.filter(entity =>
@@ -112,6 +113,9 @@ export function ErDiagram({ graph, scope, openDesigner }: DiagramProps) {
             return await saveWorkbenchFile(format, data) ? "已导出图表。" : undefined;
           })}>导出 {format.toUpperCase()}</Button>)}
       </div>
+      {graph.entities.length > 0 && <LogicalRelationshipForm entities={graph.entities} relationships={logical}
+        add={relationship => setLogical(items => [...items, relationship])}
+        remove={id => setLogical(items => items.filter(relationship => relationship.id !== id))} />}
       {notice && <p role={error ? "alert" : "status"} className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>{notice}</p>}
     </div>
     {visibleGraph.entities.length > 0
@@ -120,7 +124,8 @@ export function ErDiagram({ graph, scope, openDesigner }: DiagramProps) {
           setPosition={(id, point) => setLayout(previous => ({ ...previous, [id]: point }))} />
       : <p className="p-4 text-sm text-muted-foreground">当前结构中没有可绘制的表。</p>}
     <footer className="shrink-0 border-t bg-card px-3 py-1 text-xs text-muted-foreground">
-      {visibleGraph.entities.length} 张表 · {visibleGraph.relationships.length} 条数据库外键
+      {visibleGraph.entities.length} 张表 · {visibleGraph.relationships.filter(item => !item.logical).length} 条数据库外键
+      {visibleGraph.relationships.some(item => item.logical) && ` · ${visibleGraph.relationships.filter(item => item.logical).length} 条逻辑关系（虚线）`}
     </footer>
   </>;
 }

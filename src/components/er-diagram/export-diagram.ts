@@ -34,6 +34,7 @@ export function svgDiagram(graph: EntityGraph, positions: Positions): string {
     set("path", {
       d: `M ${start.x} ${start.y} C ${first.x} ${first.y} ${second.x} ${second.y} ${end.x} ${end.y}`,
       fill: "none", stroke: colors.line, "stroke-width": 2,
+      ...(relation.logical ? { "stroke-dasharray": "7 5" } : {}),
     });
     set("circle", { cx: end.x, cy: end.y, r: 4, fill: colors.line });
   }
@@ -77,6 +78,7 @@ export function pngDiagram(graph: EntityGraph, positions: Positions): string {
     const curve = relationshipCurve(relation, entities, positions);
     if (!curve) continue;
     const [start, first, second, end] = curve;
+    context.setLineDash(relation.logical ? [7, 5] : []);
     context.beginPath();
     context.moveTo(start.x, start.y);
     context.bezierCurveTo(first.x, first.y, second.x, second.y, end.x, end.y);
@@ -86,6 +88,7 @@ export function pngDiagram(graph: EntityGraph, positions: Positions): string {
     context.arc(end.x, end.y, 4, 0, Math.PI * 2);
     context.fill();
   }
+  context.setLineDash([]);
   for (const entity of graph.entities) {
     const point = positions[entity.id];
     if (!point) continue;

@@ -38,6 +38,9 @@ it("uses actual SQLite foreign keys and resolves implicit composite parent colum
   const document = svgDiagram(graph, positions);
   expect(document).toContain("&lt;child&gt;");
   expect(document).not.toContain("<child>");
+  const relationship = { ...graph.relationships[0], id: "logical", logical: true as const };
+  const withLogical = svgDiagram({ ...graph, relationships: [...graph.relationships, relationship] }, positions);
+  expect(withLogical).toContain('stroke-dasharray="7 5"');
 });
 
 it("keeps namesakes in different schemas distinct and renders cross-schema foreign keys", () => {

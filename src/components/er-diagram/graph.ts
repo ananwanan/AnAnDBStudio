@@ -19,6 +19,7 @@ export interface Relationship {
   target: string;
   sourceColumns: readonly string[];
   targetColumns: readonly (string | null)[];
+  logical?: true;
 }
 
 export interface EntityGraph {

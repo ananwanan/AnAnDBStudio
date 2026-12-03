@@ -171,6 +171,9 @@ pub fn preview_schema_sync(
             ));
         }
     }
+    if !sql.is_empty() {
+        sql = format!("BEGIN IMMEDIATE;\n{sql}COMMIT;\n");
+    }
     if sql.len() > MAX_SQL {
         return Err("Synchronization preview exceeds 256 KiB");
     }
@@ -212,6 +215,8 @@ mod tests {
         let before = read_main_schema(&mut target).unwrap();
         let safe = preview_schema_sync(&source, &before, false).unwrap();
         assert!(!safe.destructive && !safe.sql.contains("DROP"));
+        assert!(safe.sql.starts_with("BEGIN IMMEDIATE;"));
+        assert!(safe.sql.ends_with("COMMIT;\n"));
         assert!(
             safe.needs_review
                 .iter()

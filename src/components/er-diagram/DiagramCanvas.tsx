@@ -47,6 +47,7 @@ export function DiagramCanvas({ graph, positions, bounds, view, setView, setPosi
   const foreignColumns = useMemo(() => {
     const columnsByEntity = new Map<string, Set<string>>();
     for (const item of graph.relationships) {
+      if (item.logical) continue;
       const columns = columnsByEntity.get(item.source) ?? new Set<string>();
       for (const name of item.sourceColumns) columns.add(name);
       columnsByEntity.set(item.source, columns);
@@ -149,7 +150,7 @@ export function DiagramCanvas({ graph, positions, bounds, view, setView, setPosi
           const [from, a, b, to] = curve;
           const highlighted = item.id === relationId || item.source === selectedId || item.target === selectedId;
           const path = `M ${from.x} ${from.y} C ${a.x} ${a.y} ${b.x} ${b.y} ${to.x} ${to.y}`;
-          const label = `${entities.get(item.source)?.name} (${item.sourceColumns.join(", ")}) → ${entities.get(item.target)?.name} (${item.targetColumns.map(name => name ?? "?").join(", ")})`;
+          const label = `${item.logical ? "逻辑关系 · " : ""}${entities.get(item.source)?.name} (${item.sourceColumns.join(", ")}) → ${entities.get(item.target)?.name} (${item.targetColumns.map(name => name ?? "?").join(", ")})`;
           return <g key={item.id} aria-label={label} role="button" tabIndex={0} className="cursor-pointer"
             onPointerDown={event => event.stopPropagation()}
             onClick={() => { select(null); setRelationId(item.id); }}
@@ -162,7 +163,7 @@ export function DiagramCanvas({ graph, positions, bounds, view, setView, setPosi
             }}>
             <title>{label}</title>
             <path d={path} fill="none" stroke="transparent" strokeWidth={14} />
-            <path d={path} fill="none" className={highlighted ? "stroke-primary" : "stroke-muted-foreground"} strokeWidth={highlighted ? 3 : 1.5} />
+            <path d={path} fill="none" className={highlighted ? "stroke-primary" : "stroke-muted-foreground"} strokeWidth={highlighted ? 3 : 1.5} strokeDasharray={item.logical ? "7 5" : undefined} />
             <circle cx={to.x} cy={to.y} r={highlighted ? 4 : 3} className={highlighted ? "fill-primary" : "fill-muted-foreground"} />
           </g>;
         })}
@@ -205,7 +206,7 @@ export function DiagramCanvas({ graph, positions, bounds, view, setView, setPosi
         <Button size="sm" variant="ghost" onClick={() => setView(bounds)}>适应画布</Button>
       </div>
       {relation && <div className="absolute bottom-2 left-2 max-w-[50%] break-words rounded border bg-card px-2 py-1 text-xs">
-        {relation.sourceColumns.join(", ")} → {relation.targetColumns.map(name => name ?? "?").join(", ")}
+        {relation.logical && "逻辑关系 · "}{relation.sourceColumns.join(", ")} → {relation.targetColumns.map(name => name ?? "?").join(", ")}
       </div>}
       {graph.entities.length > 0 && <svg role="button" aria-label="实体关系图缩略图，单击定位画布"
         className="absolute bottom-2 right-2 h-24 w-36 cursor-crosshair rounded border bg-card p-1 sm:h-28 sm:w-44"
