@@ -1,17 +1,17 @@
 use std::{
     sync::{
-        Arc, Mutex,
+        Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 
 use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
-use tauri::{AppHandle, Manager, ipc::Channel, utils::platform::bundle_type};
+use tauri::{AppHandle, ipc::Channel, utils::platform::bundle_type};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use super::{AppError, AvailableUpdate, UpdateProgress, disabled, update_error};
-use crate::{connections::ConnectionManager, diagnostics};
+use crate::desktop;
 
 const MAX_MANIFEST: usize = 256 * 1024;
 const MAX_PACKAGE: usize = 128 * 1024 * 1024;
@@ -170,9 +170,7 @@ pub(super) async fn check(
                     release.version > current && release.version.pre.is_empty()
                 })
                 .on_before_exit(move || {
-                    if !handle.state::<Arc<ConnectionManager>>().close_all() {
-                        diagnostics::record(diagnostics::Event::CleanupFailed);
-                    }
+                    desktop::close_database_connections(&handle);
                     handle.cleanup_before_exit();
                 })
                 .build()

@@ -1,6 +1,9 @@
 //! Startup settings shared by packaged desktop builds.
 
-use tauri::{App, Manager, WebviewWindowBuilder};
+use std::sync::Arc;
+use tauri::{App, AppHandle, Manager, WebviewWindowBuilder};
+
+use crate::{connections::ConnectionManager, diagnostics, remote_connections::RemoteManager};
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::path::{Path, PathBuf};
@@ -43,6 +46,15 @@ pub(crate) fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     builder.build()?;
     crate::diagnostics::record(crate::diagnostics::Event::Started);
     Ok(())
+}
+
+/// The Windows installer exits the process directly, so both exit paths use the same cleanup.
+pub(crate) fn close_database_connections(app: &AppHandle) {
+    let remote_closed = app.state::<Arc<RemoteManager>>().close_all();
+    let sqlite_closed = app.state::<Arc<ConnectionManager>>().close_all();
+    if !remote_closed || !sqlite_closed {
+        diagnostics::record(diagnostics::Event::CleanupFailed);
+    }
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]

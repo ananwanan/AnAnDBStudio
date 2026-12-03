@@ -8,6 +8,7 @@ mod remote_connections;
 mod ssh_connections;
 
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -92,15 +93,7 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::Exit => {
-                let remote_closed = app
-                    .state::<Arc<remote_connections::RemoteManager>>()
-                    .close_all();
-                let sqlite_closed = app
-                    .state::<Arc<connections::ConnectionManager>>()
-                    .close_all();
-                if !remote_closed || !sqlite_closed {
-                    diagnostics::record(diagnostics::Event::CleanupFailed);
-                }
+                desktop::close_database_connections(app);
                 diagnostics::record(diagnostics::Event::Stopped);
             }
             _ => {}
