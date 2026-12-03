@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import type { RemoteSchemaObject } from "@/services/remote-database";
 import type { RemoteSchemaSource } from "@/services/schema-sources";
 import { saveWorkbenchFile } from "@/services/workbench-files";
 import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
@@ -133,15 +134,16 @@ export function ErDiagram({ graph, scope, openDesigner }: DiagramProps) {
 const EMPTY_REMOTE: readonly RemoteSchemaSource[] = [];
 
 export function ErDiagramPanel({
-  openDesigner, remoteSources = EMPTY_REMOTE,
+  openDesigner, openRemoteDesigner, remoteSources = EMPTY_REMOTE,
 }: {
   openDesigner?: (connectionId: string, name: string) => void;
+  openRemoteDesigner?: (connectionId: string, object: RemoteSchemaObject) => void;
   remoteSources?: readonly RemoteSchemaSource[];
 }) {
   const { connections, schemas, selectedId } = useSqliteWorkspace();
   const [chosenId, setChosenId] = useState("");
   const [reload, setReload] = useState(0);
-  const [remote, setRemote] = useState<{ id: string; graph?: EntityGraph; error?: string }>();
+  const [remote, setRemote] = useState<{ id: string; graph?: EntityGraph; tables?: readonly RemoteSchemaObject[]; error?: string }>();
   const requestedId = chosenId || selectedId || remoteSources[0]?.id;
   const connection = connections.find(item => item.id === requestedId);
   const remoteSource = remoteSources.find(item => item.id === requestedId);
@@ -153,7 +155,9 @@ export function ErDiagramPanel({
     if (!remoteSource) return;
     let closed = false;
     void remoteSource.load().then(snapshot => {
-      if (!closed) setRemote({ id: remoteSource.id, graph: remoteGraph(snapshot) });
+      if (!closed) setRemote({
+        id: remoteSource.id, graph: remoteGraph(snapshot), tables: snapshot.objects.filter(object => object.kind === "table"),
+      });
     }).catch(failure => {
       if (!closed) setRemote({
         id: remoteSource.id, error: failure instanceof Error ? failure.message : "无法读取远程数据库结构。",
@@ -191,6 +195,10 @@ export function ErDiagramPanel({
     {currentRemote?.error && <p className="p-4 text-sm text-destructive" role="alert">{currentRemote.error}</p>}
     {connection && graph && <ErDiagram key={connection.id} graph={graph} scope={connection.path}
       openDesigner={openDesigner ? entity => openDesigner(connection.id, entity.name) : undefined} />}
-    {remoteSource && currentRemote?.graph && <ErDiagram key={remoteSource.id} graph={currentRemote.graph} scope={remoteSource.scope} />}
+    {remoteSource && currentRemote?.graph && <ErDiagram key={remoteSource.id} graph={currentRemote.graph} scope={remoteSource.scope}
+      openDesigner={openRemoteDesigner ? entity => {
+        const table = currentRemote.tables?.find(object => object.namespace === entity.namespace && object.name === entity.name);
+        if (table) openRemoteDesigner(remoteSource.id, table);
+      } : undefined} />}
   </section>;
 }
