@@ -1,5 +1,7 @@
 mod commands;
 mod connections;
+mod driver_registry;
+mod ssh_connections;
 pub mod error;
 mod remote_connections;
 
@@ -10,6 +12,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(connections::ConnectionManager::default()))
+        .manage(Arc::new(ssh_connections::SshFiles::default()))
         .manage(Arc::new(remote_connections::RemoteManager::default()))
         .invoke_handler(tauri::generate_handler![
             commands::app_info::get_app_info,
@@ -40,6 +43,7 @@ pub fn run() {
             commands::remote::cancel_remote_query,
             commands::remote::get_remote_result_page,
             commands::remote::browse_remote_table,
+            ssh_connections::choose_ssh_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -17,3 +17,5 @@ The desktop composition root supplies approved permissions as a separate argumen
 An API version change requires updating `EXTENSION_API_VERSION` and validating affected drivers. The engine registration is unique, with an additional uniqueness check on manifest IDs. Keep setting keys and choices short, stable identifiers. Supported settings are Boolean values and enumerated choices. Credentials and filesystem paths belong to the host's separate connection services.
 
 Driver code executes as part of the trusted application. The registry controls application dispatch and lifecycle. System-level isolation would require a separate runtime and permission enforcement. Third-party binaries are outside this API.
+
+This crate uses SemVer and Serde, both MIT OR Apache-2.0. Desktop file selection tokens use UUID, also MIT OR Apache-2.0.

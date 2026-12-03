@@ -1,6 +1,7 @@
 import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
+import type { SelectedSshFile, SshFileKind } from "./ssh-connections";
 
 import type { RemoteCommands } from "./remote-protocol";
 
@@ -91,6 +92,7 @@ export interface SqliteCreateTablePlan {
 }
 
 export interface IpcCommands extends RemoteCommands {
+    choose_ssh_file: { args: { kind: SshFileKind }; result: SelectedSshFile | null };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };

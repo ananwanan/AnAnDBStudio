@@ -151,7 +151,9 @@ dependencies = [
  "anandb-core",
  "anandb-driver-pg",
  "anandb-driver-sqlite",
+ "anandb-extensions",
  "anandb-query",
+ "anandb-ssh",
  "keyring",
  "rusqlite",
  "serde",
@@ -160,6 +162,8 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]

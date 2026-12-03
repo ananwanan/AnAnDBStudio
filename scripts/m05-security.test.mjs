@@ -38,6 +38,7 @@ const commands = [
     "cancel_remote_query",
     "get_remote_result_page",
     "browse_remote_table",
+    "choose_ssh_file",
 ];
 
 test("only approved IPC commands are registered", () => {
@@ -51,7 +52,7 @@ test("only approved IPC commands are registered", () => {
 
     const registered = [
         ...handler[1].matchAll(
-            /commands::(?:app_info|connections|export|remote)::(\w+)/g,
+            /(?:[a-z_]+::)+(\w+)/g,
         ),
     ].map((match) => match[1]);
 

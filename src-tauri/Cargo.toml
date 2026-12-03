@@ -24,6 +24,11 @@ anandb-core = { path = "../crates/anandb-core" }
 anandb-query = { path = "../crates/anandb-query" }
 anandb-driver-pg = { path = "../crates/anandb-driver-pg" }
 
+anandb-ssh = { path = "../crates/anandb-ssh" }
+anandb-extensions = { path = "../crates/anandb-extensions" }
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
+
 [dev-dependencies]
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 
