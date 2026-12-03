@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { protectEdits } from "@/lib/edit-lifecycle";
 import { MySqlDesigner, type DesignerTarget } from "@/components/mysql/MySqlDesigner";
 import { Button } from "@/components/ui/button";
-import { disconnectRemote, refreshRemoteConnections, useRemoteConnections } from "@/stores/remote-workspace";
+import { disconnectRemote, refreshRemoteConnections, subscribeRemoteSchemaChanged, useRemoteConnections } from "@/stores/remote-workspace";
 import { getRemoteDefinition, getRemoteSchema, type RemoteSchemaObject, type RemoteSchemaSnapshot } from "@/services/remote-database";
 
 const relationKinds = new Set(["table", "view", "materialized_view"]);
@@ -10,9 +10,10 @@ const relationKinds = new Set(["table", "view", "materialized_view"]);
 interface Props {
   openQuery: (id: string) => void;
   openTable: (id: string, object: RemoteSchemaObject) => void;
+  openPostgresDesigner?: (id: string, namespace?: string, table?: string) => void;
 }
 
-export function RemoteExplorer({ openQuery, openTable }: Props) {
+export function RemoteExplorer({ openQuery, openTable, openPostgresDesigner }: Props) {
   const connections = useRemoteConnections();
   const [database, setDatabase] = useState("");
   const [schema, setSchema] = useState<RemoteSchemaSnapshot>();
@@ -40,6 +41,10 @@ export function RemoteExplorer({ openQuery, openTable }: Props) {
     }
   }
 
+  useEffect(() => subscribeRemoteSchemaChanged(id => {
+    if (id === database && !busy) void load(id);
+  }), [database, busy]);
+
   async function definition(object: RemoteSchemaObject) {
     setBusy(true);
     setError("");
@@ -58,6 +63,7 @@ export function RemoteExplorer({ openQuery, openTable }: Props) {
   async function close(id: string) {
     if (!(await protectEdits("关闭远程连接", guard => guard.connectionId === id))) return;
     if (!window.confirm("关闭此连接会结束正在执行的查询并回滚未提交的事务。继续？")) return;
+    if (!await protectEdits("关闭远程连接前处理草稿", guard => guard.connectionId === id)) return;
     setBusy(true);
     try {
       await disconnectRemote(id);
@@ -90,6 +96,8 @@ export function RemoteExplorer({ openQuery, openTable }: Props) {
         {!connection.connected && <span>已断开</span>}
         {connection.info.capabilities.query && <Button size="xs" variant="ghost"
           disabled={!connection.connected} onClick={() => openQuery(connection.id)}>SQL</Button>}
+        {connection.info.dialect === "postgresql" && connection.info.capabilities.schemaDesigner && openPostgresDesigner &&
+          <Button size="xs" variant="ghost" disabled={!connection.connected} onClick={() => openPostgresDesigner(connection.id)}>结构设计</Button>}
         <Button size="xs" variant="ghost" disabled={busy} onClick={() => void close(connection.id)}>关闭</Button>
       </div>
     </div>)}
@@ -114,6 +122,8 @@ export function RemoteExplorer({ openQuery, openTable }: Props) {
               <div className="break-all">{object.name} <span className="text-muted-foreground">{object.kind}</span></div>
               {relationKinds.has(object.kind) && current.info.capabilities.browse &&
                 <Button size="xs" variant="ghost" onClick={() => openTable(current.id, object)}>浏览</Button>}
+              {object.kind === "table" && current.info.dialect === "postgresql" && current.info.capabilities.schemaDesigner && openPostgresDesigner &&
+                <Button size="xs" variant="ghost" onClick={() => openPostgresDesigner(current.id, namespace, object.name)}>结构设计</Button>}
               <Button size="xs" variant="ghost" disabled={busy} onClick={() => void definition(object)}>定义</Button>
               {canDesign && ["table", "view", "trigger"].includes(object.kind) && <Button size="xs" variant="ghost" disabled={busy}
                 onClick={() => setDesigner({ kind: "object", namespace: object.namespace, object })}>结构操作</Button>}

@@ -18,6 +18,7 @@ import { openSqliteSchemaDesigner, SchemaDesignerPanel } from "@/components/sche
 import { SqliteToolsPanel } from "@/components/sqlite-tools/SqliteToolsPanel";
 import { openSqliteTools } from "@/components/sqlite-tools/open-tools";
 import { CreateTablePanel } from "@/components/schema-designer/CreateTablePanel";
+import { PostgresDesigner } from "@/components/postgres/PostgresDesigner";
 import { RemoteQueryPanel } from "@/components/remote-database/RemoteQueryPanel";
 import { RemoteTablePanel } from "@/components/remote-database/RemoteTablePanel";
 import { DataResultPanel } from "@/components/data-browser/DataResultPanel";
@@ -92,6 +93,11 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
         else if (kind !== "table") openSqliteSchemaDesigner(containerApi, connectionId, { kind });
       }}
       onOpenTools={connectionId => openSqliteTools(containerApi, connectionId)}
+      onOpenPostgresDesigner={(connectionId, namespace, table) => containerApi.addPanel({
+        id: `postgres-designer-${crypto.randomUUID()}`, component: "postgres-designer", title: table ?? "PostgreSQL 结构设计",
+        params: { connectionId, namespace, table }, renderer: "always",
+        tabComponent: "data-tab", position: { referencePanel: "explorer", direction: "right" },
+      })}
       onOpenRemoteQuery={connectionId => containerApi.addPanel({
         id: `remote-query-${crypto.randomUUID()}`, component: "remote-query", title: "远程 SQL",
         params: { connectionId }, renderer: "always",
@@ -131,6 +137,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     "schema-designer": SchemaDesignerPanel,
     "remote-query": RemoteQueryPanel,
     "remote-table": RemoteTablePanel,
+    "postgres-designer": PostgresDesigner,
   }), [onNewConnection]);
   const [api, setApi] = useState<DockApi | null>(null);
 
@@ -140,7 +147,7 @@ export function DockWorkbench({ onApiReady, onNewConnection }: DockWorkbenchProp
     reconcileSqlTabs(instance);
     removeRestoredDataTabs(instance);
     for (const panel of instance.panels.slice()) {
-      if (/^(schema-create-|schema-design-|sqlite-tools-|remote-query-|remote-table-)/.test(panel.id)) instance.removePanel(panel);
+      if (/^(schema-create-|schema-design-|sqlite-tools-|remote-query-|remote-table-|postgres-designer-)/.test(panel.id)) instance.removePanel(panel);
     }
     setApi(instance);
     onApiReady(instance);

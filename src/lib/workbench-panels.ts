@@ -53,7 +53,7 @@ export function closeWorkbenchPanel(api: DockApi, id: WorkbenchPanelId): void {
 export function closeActiveWorkbenchPanel(api: DockApi): void {
   const panel = api.activePanel;
   if (!panel) return;
-  if (isDataTab(panel.id) || /^(schema-create-|schema-design-|remote-table-)/.test(panel.id)) closeDataTab(api, panel.id);
+  if (isDataTab(panel.id) || /^(schema-create-|schema-design-|remote-table-|postgres-designer-)/.test(panel.id)) closeDataTab(api, panel.id);
   else api.removePanel(panel);
 }
 

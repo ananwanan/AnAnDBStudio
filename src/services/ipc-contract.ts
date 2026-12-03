@@ -7,6 +7,7 @@ import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
 import type { SelectedSshFile, SshFileKind } from "./ssh-connections";
 
+import type { PostgresCommands } from "./postgres-mutation-protocol";
 import type { RemoteCommands } from "./remote-protocol";
 
 
@@ -183,7 +184,7 @@ export interface UpdateProgress {
     total: number | null;
 }
 
-export interface IpcCommands extends RemoteCommands, MySqlMutationCommands {
+export interface IpcCommands extends RemoteCommands, MySqlMutationCommands, PostgresCommands {
     plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
     commit_sqlite_schema_change: { args: CommitSchemaChangeArgs; result: SchemaChangePlan };
     pick_sqlite_tool_file: { args: { mode: "input" | "output"; kind: FileKind }; result: ToolFile | null };

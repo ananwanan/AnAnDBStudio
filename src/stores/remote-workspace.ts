@@ -37,3 +37,14 @@ export async function disconnectRemote(id: string) {
   await closeRemoteConnection(id);
   publish(connections.filter(connection => connection.id !== id));
 }
+
+const schemaListeners = new Set<(id: string) => void>();
+
+export function subscribeRemoteSchemaChanged(listener: (id: string) => void) {
+  schemaListeners.add(listener);
+  return () => { schemaListeners.delete(listener); };
+}
+
+export function notifyRemoteSchemaChanged(id: string) {
+  for (const listener of schemaListeners) listener(id);
+}

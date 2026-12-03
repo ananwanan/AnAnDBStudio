@@ -112,13 +112,14 @@ interface ExplorerSidebarProps {
   onNewConnection: () => void;
   onOpenRemoteQuery?: (id: string) => void;
   onOpenRemoteTable?: (id: string, object: RemoteSchemaObject) => void;
+  onOpenPostgresDesigner?: (id: string, namespace?: string, table?: string) => void;
   onCreateTable?: (id: string) => void;
   onDesignObject?: (id: string, kind: SqliteSchemaObjectKind, name?: string) => void;
   onOpenTools?: (id: string) => void;
   onOpenTable?: (connectionId: string, schema: "main", table: string) => void;
 }
 
-export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onDesignObject, onOpenTools, onOpenRemoteQuery, onOpenRemoteTable }: ExplorerSidebarProps) {
+export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onDesignObject, onOpenTools, onOpenRemoteQuery, onOpenRemoteTable, onOpenPostgresDesigner }: ExplorerSidebarProps) {
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -212,7 +213,7 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
           ))}
         </div>
         {onOpenRemoteQuery && onOpenRemoteTable &&
-          <RemoteExplorer openQuery={onOpenRemoteQuery} openTable={onOpenRemoteTable} />}
+          <RemoteExplorer openQuery={onOpenRemoteQuery} openTable={onOpenRemoteTable} openPostgresDesigner={onOpenPostgresDesigner} />}
         {selected && (
           <div className="mt-3" key={selected.id}>
             {groupDraft === null ? (

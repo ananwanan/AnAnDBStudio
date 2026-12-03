@@ -1,5 +1,6 @@
 import { decodeToolFile, decodeToolId, decodeTools } from "./tool-protocol";
 import { decodeMySqlDdlPlan, decodeMySqlEditSummary } from "./mysql-mutation-protocol";
+import { decodePostgresEditSummary, decodePostgresPlan } from "./postgres-mutation-protocol";
 import {
     decodeRemoteConnection, decodeRemoteDefinition, decodeRemoteJob, decodeRemotePage,
     decodeRemoteSchema, decodeRemoteTablePage,
@@ -543,6 +544,9 @@ const RESPONSE_DECODERS: {
     plan_mysql_ddl: value => decodeQueryResponse(() => decodeMySqlDdlPlan(value)),
     apply_mysql_ddl: value => decodeQueryResponse(() => decodeMySqlDdlPlan(value)),
     edit_mysql_table: value => decodeQueryResponse(() => decodeMySqlEditSummary(value)),
+    plan_postgres_ddl: value => decodeQueryResponse(() => decodePostgresPlan(value)),
+    apply_postgres_ddl: value => decodeQueryResponse(() => decodePostgresPlan(value)),
+    edit_postgres_table: value => decodeQueryResponse(() => decodePostgresEditSummary(value)),
 };
 
 export async function invokeIpc<C extends IpcCommandName>(
