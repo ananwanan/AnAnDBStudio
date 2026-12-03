@@ -55,6 +55,28 @@ pub async fn get_sqlite_schema(
         .map_err(|_| worker_error())?
 }
 
+/// Read-only impact report for one table, using the connection's owning worker.
+#[tauri::command]
+pub async fn get_sqlite_table_dependencies(
+    manager: State<'_, Arc<ConnectionManager>>,
+    id: String,
+    table: String,
+) -> Result<anandb_driver_sqlite::schema::TableDependencyImpact, AppError> {
+    if table.is_empty() || table.contains('\0')
+        || table.len() > anandb_driver_sqlite::schema::MAX_METADATA_TEXT_BYTES
+    {
+        return Err(AppError::new(AppErrorCode::InvalidArgument, "Invalid table name"));
+    }
+    let manager = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        manager.schema(id)?.table_dependency_impact(&table).ok_or_else(|| {
+            AppError::new(AppErrorCode::InvalidArgument, "Table not found in main schema")
+        })
+    })
+    .await
+    .map_err(|_| worker_error())?
+}
+
 fn worker_error() -> AppError {
     AppError::new(AppErrorCode::Internal, "SQLite connection worker failed")
 }
