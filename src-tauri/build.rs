@@ -23,6 +23,7 @@ fn main() {
             "get_sqlite_result_page",
             "close_sqlite_result",
             "export_sqlite_selection",
+            "export_remote_result",
             "save_workbench_file",
             "open_sql_document",
             "commit_sqlite_edit",

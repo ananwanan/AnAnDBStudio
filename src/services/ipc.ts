@@ -494,6 +494,12 @@ const RESPONSE_DECODERS: {
     start_sqlite_tool: (value) => decodeQueryResponse(() => decodeToolId(value)),
     list_sqlite_tools: (value) => decodeQueryResponse(() => decodeTools(value)),
     cancel_sqlite_tool: decodeVoid,
+    export_remote_result: (value) => {
+        if (value !== null && (!isNonNegativeSafeInt(value) || value > 250000)) {
+            throw new IpcError("INVALID_RESPONSE", "Invalid remote export result");
+        }
+        return value;
+    },
     export_sqlite_selection: (value) => {
         if (typeof value !== "boolean") throw new IpcError("INVALID_RESPONSE", "Invalid selection export response");
         return value;

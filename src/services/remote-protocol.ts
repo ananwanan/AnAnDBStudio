@@ -104,7 +104,13 @@ export interface RemoteBrowseRequest {
   filter: { column: string; value: string | null } | null;
 }
 
+export type RemoteExportFormat = "csv" | "tsv" | "json" | "jsonLines";
+
 export interface RemoteCommands {
+  export_remote_result: {
+    args: { id: string; job: string; set: number; format: RemoteExportFormat; spreadsheetSafe: boolean };
+    result: number | null;
+  };
   open_remote_connection: { args: { request: RemoteConnectionRequest; ssh?: SshRequest }; result: RemoteConnection };
   test_remote_connection: { args: { request: RemoteConnectionRequest; ssh?: SshRequest }; result: RemoteConnection };
   list_remote_connections: { args: undefined; result: RemoteConnection[] };

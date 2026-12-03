@@ -29,6 +29,7 @@
     "allow-get-sqlite-result-page",
     "allow-close-sqlite-result",
     "allow-export-sqlite-selection",
+    "allow-export-remote-result",
     "allow-save-workbench-file",
     "allow-open-sql-document",
     "allow-commit-sqlite-edit",

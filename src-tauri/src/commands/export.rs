@@ -1,10 +1,26 @@
-use std::{io::Write, path::Path};
+use std::{
+    fs::File,
+    io::{BufWriter, Write},
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use anandb_extensions::Capability;
+use anandb_query::ExportFormat as RemoteExportFormat;
 
 use serde::Deserialize;
-use tauri::WebviewWindow;
+use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::error::{AppError, AppErrorCode};
+use crate::{
+    error::{AppError, AppErrorCode},
+    remote_connections::{RemoteManager, driver_error},
+};
+
+use super::remote::authorized_worker;
 
 const MAX_EXPORT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -59,7 +75,80 @@ pub async fn export_sqlite_selection(
     .map_err(|_| export_error("Selection export task failed"))?
 }
 
+static REMOTE_EXPORT_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+struct RemoteExportSlot;
+
+impl RemoteExportSlot {
+    fn reserve() -> Result<Self, AppError> {
+        REMOTE_EXPORT_IN_PROGRESS
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| export_error("Another remote export is in progress"))?;
+        Ok(Self)
+    }
+}
+
+impl Drop for RemoteExportSlot {
+    fn drop(&mut self) {
+        REMOTE_EXPORT_IN_PROGRESS.store(false, Ordering::Release);
+    }
+}
+
+#[tauri::command]
+pub async fn export_remote_result(
+    window: WebviewWindow,
+    state: State<'_, Arc<RemoteManager>>,
+    id: String,
+    job: String,
+    set: usize,
+    format: RemoteExportFormat,
+    spreadsheet_safe: bool,
+) -> Result<Option<usize>, AppError> {
+    let slot = RemoteExportSlot::reserve()?;
+    let manager = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _slot = slot;
+        let worker = authorized_worker(&manager, &id, Capability::Query)?;
+        worker.validate_export(&job, set).map_err(driver_error)?;
+        let extension = format.extension();
+        let selected = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("保存远程查询结果")
+            .set_file_name(format!("result.{extension}"))
+            .add_filter(extension.to_uppercase(), &[extension])
+            .blocking_save_file();
+        let Some(path) = selected else {
+            return Ok(None);
+        };
+        let path = path
+            .into_path()
+            .map_err(|_| export_error("Choose a local file"))?;
+        save_generated_file(&path, extension, |file| {
+            let mut output = BufWriter::new(file);
+            worker
+                .export(&job, set, format, spreadsheet_safe, &mut output)
+                .map_err(driver_error)
+        })
+        .map(Some)
+    })
+    .await
+    .map_err(|_| export_error("Remote export operation failed"))?
+}
+
 pub(super) fn save_new_file(path: &Path, extension: &str, data: &[u8]) -> Result<(), AppError> {
+    save_generated_file(path, extension, |file| {
+        file.write_all(data)
+            .map_err(|_| export_error("Could not write the file"))
+    })
+}
+
+fn save_generated_file<T>(
+    path: &Path,
+    extension: &str,
+    generate: impl FnOnce(&mut File) -> Result<T, AppError>,
+) -> Result<T, AppError> {
     if !path
         .extension()
         .and_then(|value| value.to_str())
@@ -72,8 +161,9 @@ pub(super) fn save_new_file(path: &Path, extension: &str, data: &[u8]) -> Result
         .ok_or_else(|| export_error("Choose a local file"))?;
     let mut file = tempfile::NamedTempFile::new_in(directory)
         .map_err(|_| export_error("Could not create the temporary file"))?;
-    file.write_all(data)
-        .and_then(|()| file.as_file().sync_all())
+    let result = generate(file.as_file_mut())?;
+    file.as_file()
+        .sync_all()
         .map_err(|_| export_error("Could not write the file"))?;
     file.persist_noclobber(path).map_err(|error| {
         if error.error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -82,7 +172,7 @@ pub(super) fn save_new_file(path: &Path, extension: &str, data: &[u8]) -> Result
             export_error("Could not save the file")
         }
     })?;
-    Ok(())
+    Ok(result)
 }
 
 fn export_error(message: &'static str) -> AppError {
@@ -92,6 +182,18 @@ fn export_error(message: &'static str) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discards_failed_streams_without_publishing_the_destination() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("result.csv");
+        let result: Result<(), AppError> = save_generated_file(&path, "csv", |file| {
+            file.write_all(b"header").unwrap();
+            Err(export_error("Result expired while streaming"))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn saves_exact_utf8_and_preserves_existing_files() {

@@ -55,6 +55,7 @@ pub fn run() {
             commands::connections::get_sqlite_result_page,
             commands::connections::close_sqlite_result,
             commands::export::export_sqlite_selection,
+            commands::export::export_remote_result,
             commands::workbench_files::save_workbench_file,
             commands::workbench_files::open_sql_document,
             commands::connections::commit_sqlite_edit,

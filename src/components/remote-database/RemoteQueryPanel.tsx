@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cancelRemoteQuery, getRemoteResultPage, getRemoteSchema, pollRemoteQuery, startRemoteQuery } from "@/services/remote-database";
 import type { RemoteJobStatus, RemoteResultPage } from "@/services/remote-protocol";
 import { refreshRemoteConnections, useRemoteConnections } from "@/stores/remote-workspace";
+import { RemoteExportControl } from "./RemoteExportControl";
 import { RemoteGrid } from "./RemoteGrid";
 
 const Editor = lazy(() => import("@/components/workbench/MonacoSqlEditor").then(module => ({ default: module.MonacoSqlEditor })));
@@ -191,6 +192,8 @@ export function RemoteQueryPanel({ api, params }: IDockviewPanelProps<{ connecti
       </select>}
       {result?.affectedRows !== null && result?.affectedRows !== undefined && <span>影响行数 {result.affectedRows}</span>}
       {result && !result.complete && <span>部分结果</span>}
+      {id && job && result?.complete && result.columns.length > 0 &&
+        <RemoteExportControl key={`${id}:${job}:${statement}`} id={id} job={job} statement={statement} />}
       <Button variant="outline" size="xs" disabled={offsets.length < 2} onClick={() => setOffsets(previous => previous.slice(0, -1))}>上一页</Button>
       <Button variant="outline" size="xs" disabled={page?.nextOffset == null} onClick={() => {
         const next = page?.nextOffset;
