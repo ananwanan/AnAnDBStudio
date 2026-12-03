@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use crate::error::{AppError, AppErrorCode};
 
 const SELECTION_TTL: Duration = Duration::from_secs(15 * 60);
 const MAX_SELECTED_FILES: usize = 32;
+const MAX_SSH_HANDSHAKES: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,9 +47,34 @@ struct SelectedPath {
 }
 
 #[derive(Default)]
-pub struct SshFiles(Mutex<HashMap<String, SelectedPath>>);
+pub struct SshFiles {
+    selected: Mutex<HashMap<String, SelectedPath>>,
+    pending: AtomicUsize,
+}
+
+struct HandshakeReservation<'a>(&'a AtomicUsize);
+
+impl Drop for HandshakeReservation<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 impl SshFiles {
+    fn reserve_handshake(&self) -> Result<HandshakeReservation<'_>, AppError> {
+        self.pending
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |pending| {
+                (pending < MAX_SSH_HANDSHAKES).then_some(pending + 1)
+            })
+            .map_err(|_| {
+                AppError::new(
+                    AppErrorCode::ConnectionLimitReached,
+                    "Too many SSH handshakes in progress",
+                )
+            })?;
+        Ok(HandshakeReservation(&self.pending))
+    }
+
     fn remember(&self, kind: SshFileKind, path: PathBuf) -> Result<SelectedSshFile, AppError> {
         if !path.is_file() {
             return Err(ssh_input_error("Select a regular local SSH file"));
@@ -56,7 +83,7 @@ impl SshFiles {
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
             .ok_or_else(|| ssh_input_error("Select a named SSH file"))?;
-        let mut paths = self.0.lock().map_err(|_| internal_error())?;
+        let mut paths = self.selected.lock().map_err(|_| internal_error())?;
         let now = Instant::now();
         paths.retain(|_, item| item.expires_at > now);
         if paths.len() >= MAX_SELECTED_FILES
@@ -83,7 +110,7 @@ impl SshFiles {
         if token.len() != 36 {
             return Err(ssh_input_error("Select the SSH file again"));
         }
-        let mut paths = self.0.lock().map_err(|_| internal_error())?;
+        let mut paths = self.selected.lock().map_err(|_| internal_error())?;
         let now = Instant::now();
         paths.retain(|_, item| item.expires_at > now);
         paths
@@ -175,6 +202,7 @@ impl SshRequest {
                 .map(|home| home.join(".ssh").join("known_hosts"))
                 .ok_or_else(|| ssh_input_error("Select an SSH known_hosts file"))?,
         };
+        let _reservation = files.reserve_handshake()?;
         Tunnel::connect(
             SshConfig {
                 host: self.host,
@@ -239,6 +267,17 @@ mod tests {
                 .resolve(SshFileKind::PrivateKey, &selected.token)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn concurrent_handshakes_are_bounded_and_release_capacity() {
+        let files = SshFiles::default();
+        let mut reservations: Vec<_> = (0..MAX_SSH_HANDSHAKES)
+            .map(|_| files.reserve_handshake().unwrap())
+            .collect();
+        assert!(files.reserve_handshake().is_err());
+        reservations.pop();
+        assert!(files.reserve_handshake().is_ok());
     }
 
     #[test]
