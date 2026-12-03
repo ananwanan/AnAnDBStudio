@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Button } from "@/components/ui/button";
-import { protectEdits, refreshConnectionTables } from "@/lib/edit-lifecycle";
-import { cancelTool, listTools, selectToolFile, startTool } from "@/services/sqlite-tools";
-import type { Conflict, DumpMode, Encoding, Escape, FileKind, Maintenance, Quote, RecordFormat, ToolFile, ToolRequest, ToolTask } from "@/services/tool-protocol";
-import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
+import { protectEdits } from "@/lib/edit-lifecycle";
+import { cancelTool, selectToolFile, startTool } from "@/services/sqlite-tools";
+import type { Conflict, DumpMode, Encoding, Escape, FileKind, Maintenance, Quote, RecordFormat, ToolFile, ToolRequest } from "@/services/tool-protocol";
+import { useSqliteWorkspace } from "@/stores/sqlite-workspace";
+import { taskActive, useSqliteToolTasks, watchSqliteTool } from "@/stores/sqlite-tool-tasks";
 import type { ExportSource } from "./open-tools";
-import { taskActive, ToolHistory } from "./ToolHistory";
+import { ToolHistory } from "./ToolHistory";
 
 type Action = "maintenance" | "backup" | "restore" | "dump" | "importSql" | "exportTable" | "exportResult" | "importRecords";
 const actions: Record<Action, string> = {
@@ -57,7 +58,7 @@ function ToolsForm({ connectionId, source }: { connectionId?: string; source?: E
   const [file, setFile] = useState<ToolFile | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [tasks, setTasks] = useState<ToolTask[]>([]);
+  const { tasks, error: historyError } = useSqliteToolTasks();
   const [previewJob, setPreviewJob] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const preview = tasks.find(task => task.id === previewJob && task.status === "completed")?.output;
@@ -73,34 +74,6 @@ function ToolsForm({ connectionId, source }: { connectionId?: string; source?: E
   const delimited = format === "csv" || format === "tsv";
   const input = importing || action === "restore" || action === "importSql";
   const writing = operationWrites(action, operation);
-
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const seen = new Set<string>();
-    let initial = true;
-    async function poll() {
-      try {
-        const snapshots = await listTools();
-        if (cancelled) return;
-        setTasks(snapshots);
-        for (const task of snapshots) {
-          if (task.status !== "completed" || seen.has(task.id)) continue;
-          seen.add(task.id);
-          if (!initial && ["restore", "importSql", "importRecords"].includes(task.kind)) {
-            await refreshSqliteSchema(task.connectionId);
-            refreshConnectionTables(task.connectionId, "");
-          }
-        }
-        initial = false;
-      } catch (failure) {
-        if (!cancelled) setError(failure instanceof Error ? failure.message : "无法读取 SQLite 后台任务");
-      }
-      if (!cancelled) timer = setTimeout(() => void poll(), 600);
-    }
-    void poll();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, []);
 
   function resetPreview() {
     setMapping([]);
@@ -154,7 +127,7 @@ function ToolsForm({ connectionId, source }: { connectionId?: string; source?: E
         !await protectEdits("运行数据库恢复前处理未提交修改", guard => guard.connectionId === connection.id)) return;
       const id = await startTool(connection.id, payload, timeoutSeconds * 1000, confirmed);
       if (previewOnly) setPreviewJob(id);
-      setTasks(await listTools());
+      watchSqliteTool(id);
       setConfirmed(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "无法启动 SQLite 任务");
@@ -234,18 +207,18 @@ function ToolsForm({ connectionId, source }: { connectionId?: string; source?: E
           </select></label>
           {preview && <div className="grid gap-2">
             {preview.columns.map((column, index) => <label key={index}>{index + 1}. {column} → <select className={fieldClass}
-              value={mapping[index] ?? "__automatic__"} onChange={event => {
+              value={mapping[index] === undefined ? "automatic" : mapping[index] === "" ? "skip" : `column:${mapping[index]}`} onChange={event => {
                 const option = event.target.value;
                 const next = preview.columns.map((name, position) => mapping[position] ?? (header
                   ? currentTable?.columns.find(item => item.name === name && item.hidden === 0)?.name ?? ""
                   : currentTable?.columns.filter(item => item.hidden === 0)[position]?.name ?? ""));
-                next[index] = option;
+                next[index] = option === "skip" ? "" : option.slice("column:".length);
                 setMapping(next);
                 setConfirmed(false);
               }}>
-              <option value="__automatic__" disabled>自动匹配</option><option value="">跳过字段</option>
+              <option value="automatic" disabled>自动匹配</option><option value="skip">跳过字段</option>
               {currentTable?.columns.filter(item => item.hidden === 0).map(item =>
-                <option key={item.name} value={item.name}>{item.name}</option>)}
+                <option key={item.name} value={`column:${item.name}`}>{item.name}</option>)}
             </select></label>)}
           </div>}
         </div>}
@@ -264,7 +237,7 @@ function ToolsForm({ connectionId, source }: { connectionId?: string; source?: E
           !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600
         } onClick={() => void start()}>开始任务</Button></div>
       </fieldset> : <p className="text-muted-foreground">连接已关闭。可查看后台任务结果。</p>}
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {(error || historyError) && <p role="alert" className="text-destructive">{error || historyError}</p>}
       <ToolHistory tasks={tasks} onCancel={id => void cancelTool(id).catch(failure => setError(failure instanceof Error ? failure.message : "无法取消任务"))} />
     </section>
   );

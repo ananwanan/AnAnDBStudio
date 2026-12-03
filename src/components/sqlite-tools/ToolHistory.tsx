@@ -1,9 +1,6 @@
 import { Button } from "@/components/ui/button";
 import type { ToolTask } from "@/services/tool-protocol";
-
-export function taskActive(task: ToolTask) {
-  return task.status === "running" || task.status === "queued";
-}
+import { taskActive } from "@/stores/sqlite-tool-tasks";
 
 const labels: Record<ToolTask["status"], string> = {
   queued: "排队", running: "运行中", completed: "完成", failed: "失败", cancelled: "已取消", timedOut: "超时",
