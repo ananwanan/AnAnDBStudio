@@ -1,5 +1,7 @@
 //! PostgreSQL sessions, discovery, and typed result streaming.
 
+pub mod ddl;
+pub mod edit;
 mod schema;
 mod values;
 
@@ -10,7 +12,7 @@ use std::time::Duration;
 use anandb_core::{
     BrowseRequest, ConnectionConfig, DatabaseCapabilities, DatabaseConnection, DatabaseError,
     DatabaseInfo, DatabaseValue, Dialect, ErrorKind, MAX_CELL_BYTES, QueryCancellation,
-    QueryColumn, QueryRequest, QuerySink, SchemaSnapshot,
+    QueryColumn, QueryRequest, QuerySink, SchemaObjectKind, SchemaSnapshot,
 };
 use futures_util::{TryStreamExt, pin_mut};
 use postgres_native_tls::MakeTlsConnector;
@@ -25,6 +27,7 @@ const CANCELLATION_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub struct PostgresConnection {
     client: Client,
+    config: Config,
     io: AbortHandle,
     runtime: Runtime,
     tls_connector: Option<MakeTlsConnector>,
@@ -80,19 +83,7 @@ impl PostgresConnection {
         let runtime = runtime()?;
         let (client, io, version) = runtime.block_on(async {
             tokio::time::timeout(timeout, async {
-                let (client, io) = if let Some(tls) = tls_connector.clone() {
-                    let (client, connection) = pg.connect(tls).await.map_err(connect_error)?;
-                    let task = tokio::spawn(async move {
-                        let _ = connection.await;
-                    });
-                    (client, task.abort_handle())
-                } else {
-                    let (client, connection) = pg.connect(NoTls).await.map_err(connect_error)?;
-                    let task = tokio::spawn(async move {
-                        let _ = connection.await;
-                    });
-                    (client, task.abort_handle())
-                };
+                let (client, io) = open_transport(&pg, &tls_connector).await?;
                 let version: String = client
                     .query_one("SHOW server_version", &[])
                     .await
@@ -108,6 +99,7 @@ impl PostgresConnection {
         })?;
         Ok(Self {
             client,
+            config: pg,
             io,
             runtime,
             tls_connector,
@@ -119,8 +111,9 @@ impl PostgresConnection {
                     query: true,
                     browse: true,
                     transactions: true,
+                    editable_rows: true,
+                    schema_designer: true,
                     explain: true,
-                    ..DatabaseCapabilities::default()
                 },
             },
         })
@@ -162,6 +155,19 @@ impl DatabaseConnection for PostgresConnection {
         self.with_deadline(30_000, schema::discover(&self.client))
     }
 
+    fn definition(
+        &mut self,
+        namespace: &str,
+        kind: SchemaObjectKind,
+        name: &str,
+    ) -> Result<Option<String>, DatabaseError> {
+        if kind != SchemaObjectKind::Table {
+            return Ok(None);
+        }
+        self.with_isolated_session(async |client| edit::table_token(client, namespace, name).await)
+            .map(Some)
+    }
+
     fn browse(
         &mut self,
         request: &BrowseRequest,
@@ -182,6 +188,49 @@ impl DatabaseConnection for PostgresConnection {
 }
 
 impl PostgresConnection {
+    pub fn apply_edits(
+        &mut self,
+        request: edit::EditRequest,
+    ) -> Result<edit::EditSummary, DatabaseError> {
+        self.with_isolated_session(async move |client| edit::apply(client, request).await)
+    }
+
+    pub fn plan_ddl(&mut self, request: &ddl::DdlRequest) -> Result<ddl::DdlPlan, DatabaseError> {
+        self.with_isolated_session(async |client| ddl::plan(client, request).await)
+    }
+
+    pub fn apply_ddl(
+        &mut self,
+        request: &ddl::DdlRequest,
+        reviewed: &ddl::DdlPlan,
+        confirmed: bool,
+    ) -> Result<ddl::DdlPlan, DatabaseError> {
+        self.with_isolated_session(async |client| {
+            ddl::apply(client, request, reviewed, confirmed).await
+        })
+    }
+
+    fn with_isolated_session<T>(
+        &self,
+        operation: impl AsyncFnOnce(&mut Client) -> Result<T, DatabaseError>,
+    ) -> Result<T, DatabaseError> {
+        self.runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(35), async {
+                let (mut client, io) = open_transport(&self.config, &self.tls_connector).await?;
+                let _abort = AbortConnection(io);
+                configure_mutation(&client).await?;
+                operation(&mut client).await
+            })
+            .await
+            .map_err(|_| {
+                DatabaseError::new(
+                    ErrorKind::TimedOut,
+                    "PostgreSQL write request timed out. Verify whether the transaction committed.",
+                )
+            })?
+        })
+    }
+
     fn with_deadline<T>(
         &self,
         timeout_ms: u64,
@@ -202,6 +251,42 @@ impl PostgresConnection {
             }
         })
     }
+}
+
+struct AbortConnection(AbortHandle);
+
+impl Drop for AbortConnection {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn open_transport(
+    config: &Config,
+    tls: &Option<MakeTlsConnector>,
+) -> Result<(Client, AbortHandle), DatabaseError> {
+    if let Some(tls) = tls.clone() {
+        let (client, connection) = config.connect(tls).await.map_err(connect_error)?;
+        let task = tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        Ok((client, task.abort_handle()))
+    } else {
+        let (client, connection) = config.connect(NoTls).await.map_err(connect_error)?;
+        let task = tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        Ok((client, task.abort_handle()))
+    }
+}
+
+async fn configure_mutation(client: &Client) -> Result<(), DatabaseError> {
+    client
+        .batch_execute(
+            "SET statement_timeout = '25s'; SET lock_timeout = '5s'; SET search_path = pg_catalog;",
+        )
+        .await
+        .map_err(query_error)
 }
 
 fn runtime() -> Result<Runtime, DatabaseError> {

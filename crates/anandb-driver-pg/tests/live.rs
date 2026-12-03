@@ -206,3 +206,129 @@ fn live_cancellation_and_deadline() {
     assert_eq!(deadline.kind, ErrorKind::TimedOut);
     assert!(connection.is_closed());
 }
+
+#[test]
+fn live_primary_key_edits_conflict_and_preserve_manual_sql_transactions() {
+    let Some((config, password)) = config() else {
+        eprintln!("PostgreSQL integration skipped: fixture environment absent");
+        return;
+    };
+    let mut connection = PostgresConnection::open(&config, password.as_deref(), None).unwrap();
+    let mut other = PostgresConnection::open(&config, password.as_deref(), None).unwrap();
+    let table = format!("m7_edit_{}", std::process::id());
+    let target = format!("public.{table}");
+    run(
+        &mut connection,
+        format!("CREATE TABLE {target}(id bigint PRIMARY KEY, note text)"),
+        false,
+    )
+    .unwrap();
+    run(
+        &mut connection,
+        format!("INSERT INTO {target} VALUES (9223372036854775807,'before')"),
+        false,
+    )
+    .unwrap();
+    let expected = connection
+        .definition("public", SchemaObjectKind::Table, &table)
+        .unwrap()
+        .unwrap();
+    let original = vec![
+        DatabaseValue::Integer(i64::MAX.to_string()),
+        DatabaseValue::Text("before".into()),
+    ];
+    let request = |value: &str| anandb_driver_pg::edit::EditRequest {
+        namespace: "public".into(),
+        table: table.clone(),
+        expected_definition: expected.clone(),
+        changes: vec![anandb_driver_pg::edit::RowChange::Update {
+            original: original.clone(),
+            values: [("note".into(), DatabaseValue::Text(value.into()))].into(),
+        }],
+    };
+    run(&mut connection, "BEGIN", false).unwrap();
+    run(
+        &mut connection,
+        "CREATE TEMP TABLE manual_transaction_test (id int)",
+        false,
+    )
+    .unwrap();
+    assert_eq!(connection.apply_edits(request("saved")).unwrap().updated, 1);
+    let conflict = other.apply_edits(request("stale")).unwrap_err();
+    assert!(conflict.message.contains("changed"));
+    run(&mut connection, "ROLLBACK", false).unwrap();
+    let result = run(&mut other, format!("SELECT note FROM {target}"), false).unwrap();
+    assert_eq!(
+        result.frames[0].1[0][0],
+        DatabaseValue::Text("saved".into())
+    );
+    let temporary = run(
+        &mut connection,
+        "SELECT to_regclass('pg_temp.manual_transaction_test')",
+        false,
+    )
+    .unwrap();
+    assert_eq!(temporary.frames[0].1[0][0], DatabaseValue::Null);
+    run(&mut connection, format!("DROP TABLE {target}"), false).unwrap();
+}
+
+#[test]
+fn live_reviewed_postgresql_ddl_rejects_stale_and_multi_statement_plans() {
+    use anandb_driver_pg::ddl::{Change, Column, ColumnType, DdlRequest};
+
+    let Some((config, password)) = config() else {
+        eprintln!("PostgreSQL integration skipped: fixture environment absent");
+        return;
+    };
+    let mut db = PostgresConnection::open(&config, password.as_deref(), None).unwrap();
+    let mut other = PostgresConnection::open(&config, password.as_deref(), None).unwrap();
+    let namespace = format!("m7_ddl_{}", std::process::id());
+    let named = |change| DdlRequest {
+        namespace: namespace.clone(),
+        change,
+    };
+    let create_schema = named(Change::CreateSchema);
+    let preview = db.plan_ddl(&create_schema).unwrap();
+    assert!(db.apply_ddl(&create_schema, &preview, false).is_err());
+    db.apply_ddl(&create_schema, &preview, true).unwrap();
+    let create_table = named(Change::CreateTable {
+        table: "data\"row".into(),
+        columns: vec![Column {
+            name: "key".into(),
+            column_type: ColumnType::Bigint,
+            not_null: true,
+        }],
+        primary_key: vec!["key".into()],
+    });
+    let preview = db.plan_ddl(&create_table).unwrap();
+    assert!(preview.sql.contains("\"data\"\"row\""));
+    db.apply_ddl(&create_table, &preview, true).unwrap();
+    let drop = named(Change::DropTable {
+        table: "data\"row".into(),
+    });
+    let stale = db.plan_ddl(&drop).unwrap();
+    run(
+        &mut other,
+        format!("ALTER TABLE {namespace}.\"data\"\"row\" ADD COLUMN note text"),
+        false,
+    )
+    .unwrap();
+    assert!(
+        db.apply_ddl(&drop, &stale, true)
+            .unwrap_err()
+            .message
+            .contains("changed")
+    );
+    let malicious_query = named(Change::CreateView {
+        name: "check_view".into(),
+        query: format!("SELECT 1; DROP TABLE {namespace}.\"data\"\"row\""),
+    });
+    let preview = db.plan_ddl(&malicious_query).unwrap();
+    assert!(db.apply_ddl(&malicious_query, &preview, true).is_err());
+    let current = db.plan_ddl(&drop).unwrap();
+    assert!(current.destructive);
+    db.apply_ddl(&drop, &current, true).unwrap();
+    let drop_schema = named(Change::DropSchema);
+    let current = db.plan_ddl(&drop_schema).unwrap();
+    db.apply_ddl(&drop_schema, &current, true).unwrap();
+}

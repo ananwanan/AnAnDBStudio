@@ -106,6 +106,7 @@ dependencies = [
  "futures-util",
  "native-tls",
  "postgres-native-tls",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-postgres",

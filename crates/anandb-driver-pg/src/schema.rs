@@ -257,8 +257,18 @@ pub async fn discover(client: &Client) -> Result<SchemaSnapshot, DatabaseError> 
     })
 }
 
-fn identifier(value: &str) -> String {
+pub(crate) fn identifier(value: &str) -> String {
     format!("\"{}\"", value.replace('"', "\"\""))
+}
+
+pub(crate) fn qualified(namespace: &str, name: &str) -> Result<String, DatabaseError> {
+    if [namespace, name]
+        .into_iter()
+        .any(|value| value.is_empty() || value.len() > 63 || value.contains('\0'))
+    {
+        return Err(DatabaseError::invalid("Invalid PostgreSQL identifier"));
+    }
+    Ok(format!("{}.{}", identifier(namespace), identifier(name)))
 }
 
 pub async fn browse_sql(
