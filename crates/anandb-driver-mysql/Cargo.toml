@@ -1,0 +1,11 @@
+[package]
+name = "anandb-driver-mysql"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anandb-core = { path = "../anandb-core" }
+mysql_async = { version = "0.37.1", default-features = false, features = ["minimal-rust", "rustls-tls", "tls12", "ring", "client_ed25519"] }
+tokio = { version = "1", features = ["rt", "net", "sync", "time", "macros"] }
+serde = { version = "1", features = ["derive"] }

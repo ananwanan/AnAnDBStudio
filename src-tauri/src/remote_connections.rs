@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anandb_core::{ConnectionConfig, DatabaseError, DatabaseInfo, Dialect, ErrorKind};
+use anandb_driver_mysql::MySqlConnection;
 use anandb_driver_pg::PostgresConnection;
 use anandb_query::worker::SessionWorker;
 use serde::{Deserialize, Serialize};
@@ -100,22 +101,23 @@ impl RemoteManager {
         let worker_config = request.config.clone();
         let dialect = request.dialect;
         let remember = if save { supplied.clone() } else { None };
-        let worker = Arc::new(
-            SessionWorker::connect_guarded(
-                move || match dialect {
-                    Dialect::PostgreSql => Ok(Box::new(PostgresConnection::open(
-                        &worker_config,
-                        supplied.as_deref(),
-                        route,
-                    )?)),
-                    _ => Err(DatabaseError::invalid(
-                        "This database driver is unavailable",
-                    )),
-                },
-                guard,
-            )
-            .map_err(driver_error)?,
-        );
+        let worker =
+            Arc::new(
+                SessionWorker::connect_guarded(
+                    move || match dialect {
+                        Dialect::PostgreSql => Ok(Box::new(PostgresConnection::open(
+                            &worker_config,
+                            supplied.as_deref(),
+                            route,
+                        )?)),
+                        Dialect::MySql | Dialect::MariaDb => Ok(Box::new(
+                            MySqlConnection::open_at(&worker_config, supplied.as_deref(), route)?,
+                        )),
+                    },
+                    guard,
+                )
+                .map_err(driver_error)?,
+            );
         if let Some(password) = remember {
             credential(dialect, &request.config)?
                 .set_password(&password)

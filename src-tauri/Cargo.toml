@@ -23,6 +23,7 @@ tempfile = "3"
 anandb-driver-sqlite = { path = "../crates/anandb-driver-sqlite" }
 anandb-core = { path = "../crates/anandb-core" }
 anandb-query = { path = "../crates/anandb-query" }
+anandb-driver-mysql = { path = "../crates/anandb-driver-mysql" }
 anandb-driver-pg = { path = "../crates/anandb-driver-pg" }
 
 [dev-dependencies]

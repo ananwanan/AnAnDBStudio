@@ -1,5 +1,12 @@
 [workspace]
-members = ["src-tauri", "crates/anandb-driver-sqlite", "crates/anandb-core", "crates/anandb-driver-pg", "crates/anandb-query"]
+members = [
+    "src-tauri",
+    "crates/anandb-core",
+    "crates/anandb-driver-mysql",
+    "crates/anandb-driver-pg",
+    "crates/anandb-driver-sqlite",
+    "crates/anandb-query",
+]
 resolver = "3"
 
 [profile.release]
