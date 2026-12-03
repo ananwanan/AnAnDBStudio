@@ -124,6 +124,13 @@ export interface SqliteCreateTablePlan {
     affectedObject: string;
 }
 
+export interface SqliteIndexDraft {
+    table: string;
+    terms: ({ column: string; descending: boolean } | { expression: string; descending: boolean })[];
+    unique: boolean;
+    predicate?: string;
+}
+
 export type SchemaChange =
     | { kind: "renameTable"; table: string; name: string }
     | { kind: "renameColumn"; table: string; column: string; name: string }
@@ -133,6 +140,7 @@ export type SchemaChange =
     | { kind: "changeColumnType"; table: string; column: string; columnType: SqliteColumnType }
     | { kind: "dropColumn"; table: string; column: string }
     | { kind: "dropObject"; objectKind: SqliteSchemaObjectKind; name: string }
+    | ({ kind: "defineIndex"; name: string; replace: boolean } & SqliteIndexDraft)
     | { kind: "defineObject"; objectKind: Exclude<SqliteSchemaObjectKind, "table">; name: string; ddl: string; replace: boolean };
 
 export interface SchemaChangePlan {

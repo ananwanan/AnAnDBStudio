@@ -8,7 +8,7 @@ use std::sync::{
 use std::time::Instant;
 
 use fallible_iterator::FallibleIterator;
-use rusqlite::{Batch, Connection, TransactionBehavior};
+use rusqlite::{Batch, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::browse::table::{identifier, schema_version};
@@ -62,12 +62,28 @@ pub enum SchemaChange {
         object_kind: SchemaObjectKind,
         name: String,
     },
+    DefineIndex {
+        name: String,
+        table: String,
+        terms: Vec<IndexTermDefinition>,
+        unique: bool,
+        predicate: Option<String>,
+        replace: bool,
+    },
     DefineObject {
         object_kind: SchemaObjectKind,
         name: String,
         ddl: String,
         replace: bool,
     },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexTermDefinition {
+    column: Option<String>,
+    expression: Option<String>,
+    descending: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -387,6 +403,75 @@ impl SchemaChange {
                 plan.destructive = true;
                 name
             }
+            Self::DefineIndex {
+                name,
+                table: source,
+                terms,
+                unique,
+                predicate,
+                replace,
+            } => {
+                safe_name(name)?;
+                let table = table(snapshot, source)?;
+                if !(1..=256).contains(&terms.len()) {
+                    return Err("An index needs between 1 and 256 key terms".into());
+                }
+                if *replace {
+                    let target = object(snapshot, SchemaObjectKind::Index, name)?;
+                    if target.ddl.is_none() {
+                        return Err("The index is managed by an SQLite constraint".into());
+                    }
+                    plan.sql.push(drop_statement(SchemaObjectKind::Index, name));
+                    plan.warnings.push(
+                        "The existing index will be replaced in the same transaction.".into(),
+                    );
+                }
+                let terms = terms
+                    .iter()
+                    .map(|term| {
+                        let expression = match (&term.column, &term.expression) {
+                            (Some(column), None) => {
+                                check_column(table, column)?;
+                                identifier(column)
+                            }
+                            (None, Some(expression)) => {
+                                validate_expression(expression).map_err(error)?;
+                                format!("(\n{expression}\n)")
+                            }
+                            _ => {
+                                return Err(
+                                    "An index term needs one column or one expression".to_owned()
+                                );
+                            }
+                        };
+                        Ok(format!(
+                            "{expression} {}",
+                            if term.descending { "DESC" } else { "ASC" }
+                        ))
+                    })
+                    .collect::<ChangeResult<Vec<_>>>()?;
+                let predicate = predicate
+                    .as_ref()
+                    .map(|predicate| {
+                        validate_expression(predicate).map_err(error)?;
+                        Ok::<_, String>(format!(" WHERE (\n{predicate}\n)"))
+                    })
+                    .transpose()?
+                    .unwrap_or_default();
+                let unique = if *unique { "UNIQUE " } else { "" };
+                let index = identifier(name);
+                let table = identifier(source);
+                let statement = format!(
+                    "CREATE {unique}INDEX main.{index} ON {table} ({}){predicate};",
+                    terms.join(", ")
+                );
+                if statement.len() > crate::schema::MAX_METADATA_TEXT_BYTES {
+                    return Err("SQLite index definition exceeds 64 KiB".into());
+                }
+                plan.sql.push(statement);
+                plan.affected_objects.push(source.clone());
+                name
+            }
             Self::DefineObject {
                 object_kind,
                 name,
@@ -544,6 +629,25 @@ pub(crate) fn apply_change(
     if let Some(rebuild) = rebuild {
         (migration.progress)(SchemaMigrationProgress::Verifying);
         rebuild.verify_after(&transaction)?;
+    }
+    if matches!(
+        change,
+        SchemaChange::DropObject {
+            object_kind: SchemaObjectKind::Index,
+            ..
+        } | SchemaChange::DefineObject {
+            object_kind: SchemaObjectKind::Index,
+            replace: true,
+            ..
+        } | SchemaChange::DefineIndex { replace: true, .. }
+    ) {
+        let violation = transaction
+            .query_row("PRAGMA main.foreign_key_check", [], |_| Ok(()))
+            .optional()
+            .map_err(error)?;
+        if violation.is_some() {
+            return Err("The index change would leave foreign key violations".into());
+        }
     }
     migration.check()?;
     transaction.commit().map_err(error)?;

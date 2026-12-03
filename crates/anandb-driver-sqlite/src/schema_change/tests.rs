@@ -378,3 +378,74 @@ fn rebuild_refuses_disabled_checks_and_rolls_back_a_new_check_failure() {
         "original"
     );
 }
+
+#[test]
+fn structured_index_preserves_term_order_and_rejects_statement_escape() {
+    let (_file, mut db) = fixture();
+    let change = |expression: &str| SchemaChange::DefineIndex {
+        name: "lookup".into(),
+        table: "original".into(),
+        unique: true,
+        predicate: Some("value IS NOT NULL".into()),
+        replace: false,
+        terms: vec![
+            IndexTermDefinition {
+                column: Some("id".into()),
+                expression: None,
+                descending: true,
+            },
+            IndexTermDefinition {
+                column: None,
+                expression: Some(expression.into()),
+                descending: false,
+            },
+        ],
+    };
+    let snapshot = crate::schema::read_main_schema(&mut db).unwrap();
+    assert!(
+        change("lower(value)); DROP TABLE original; --")
+            .plan(&snapshot)
+            .is_err()
+    );
+    apply(&mut db, change("lower(value)")).unwrap();
+    let snapshot = crate::schema::read_main_schema(&mut db).unwrap();
+    let index = snapshot
+        .objects
+        .iter()
+        .find(|object| object.name == "lookup")
+        .unwrap()
+        .index
+        .as_ref()
+        .unwrap();
+    assert!(index.partial && index.unique);
+    assert!(index.terms[0].descending);
+    assert_eq!(index.terms[0].column.as_deref(), Some("id"));
+    assert_eq!(index.terms[1].cid, -2);
+}
+
+#[test]
+fn dropping_a_unique_index_cannot_strand_a_foreign_key() {
+    let (_file, mut db) = fixture();
+    db.execute_batch(
+        "CREATE UNIQUE INDEX required_key ON original(value);
+                     CREATE TABLE child(ref TEXT REFERENCES original(value));",
+    )
+    .unwrap();
+    let result = apply(
+        &mut db,
+        SchemaChange::DropObject {
+            name: "required_key".into(),
+            object_kind: SchemaObjectKind::Index,
+        },
+    );
+    assert!(result.unwrap_err().contains("foreign key mismatch"));
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE name='required_key'",
+            [],
+            |row| row.get::<_, i32>(0)
+        )
+        .unwrap(),
+        1
+    );
+}

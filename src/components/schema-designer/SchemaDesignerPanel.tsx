@@ -5,16 +5,17 @@ import type { DockApi } from "@/lib/dock-layout";
 import { refreshConnectionTables, registerEditGuard } from "@/lib/edit-lifecycle";
 import type {
   SchemaChange, SchemaChangePlan, SchemaMigrationProgress, SqliteColumnDefinition, SqliteColumnType,
-  SqliteSchemaObject, SqliteSchemaObjectKind,
+  SqliteIndexDraft, SqliteSchemaObject, SqliteSchemaObjectKind,
 } from "@/services/ipc-contract";
 import { cancelSchemaChange, commitSchemaChange, planSchemaChange } from "@/services/sqlite-schema-change";
 import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
 import { ColumnConstraints } from "./ColumnConstraints";
+import { IndexDefinitionFields } from "./IndexDefinitionFields";
 
 type Target = { kind: SqliteSchemaObjectKind; name: string }
   | { kind: Exclude<SqliteSchemaObjectKind, "table">; name?: undefined };
 type Params = { connectionId?: string; target?: Target };
-type Action = "renameTable" | "renameColumn" | "addColumn" | "replaceTableDefinition" | "reorderColumns" | "changeColumnType" | "dropColumn" | "dropObject" | "defineObject";
+type Action = "renameTable" | "renameColumn" | "addColumn" | "replaceTableDefinition" | "reorderColumns" | "changeColumnType" | "dropColumn" | "dropObject" | "defineObject" | "defineIndex";
 
 const inputClass = "min-w-0 rounded border bg-background px-2 py-1";
 const objectNames = { table: "表", view: "视图", trigger: "触发器", index: "索引" };
@@ -54,15 +55,17 @@ export function SchemaDesignerPanel({ api, params }: IDockviewPanelProps<Params>
     readOnly={connection.readOnly}
     target={target}
     current={schema?.status === "ready" ? schema.snapshot.objects.find(object => object.kind === target.kind && object.name === target.name) : undefined}
+    tables={schema?.status === "ready" ? schema.snapshot.objects.filter(object => object.kind === "table" && object.tableOptions?.tableType === "table" && !object.name.toLowerCase().startsWith("sqlite_")) : []}
     version={schema?.status === "ready" ? schema.snapshot.schemaVersion : undefined}
   />;
 }
 
-function SchemaDesigner({ id, connectionId, readOnly, target, current, version }: {
+function SchemaDesigner({ id, connectionId, readOnly, target, current, version, tables }: {
   id: string; connectionId: string; readOnly: boolean; target: Target;
-  current?: SqliteSchemaObject; version?: number;
+  current?: SqliteSchemaObject; version?: number; tables: readonly SqliteSchemaObject[];
 }) {
-  const initialAction = target.kind === "table" ? "renameTable" : "defineObject";
+  const initialAction = target.kind === "table" ? "renameTable"
+    : target.kind === "index" && target.name === undefined ? "defineIndex" : "defineObject";
   const [action, setAction] = useState<Action>(initialAction);
   const [name, setName] = useState(target.name ?? "");
   const [selectedColumn, setSelectedColumn] = useState("");
@@ -70,6 +73,9 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
   const [order, setOrder] = useState<string[]>([]);
   const [newType, setNewType] = useState<SqliteColumnType>("text");
   const [progress, setProgress] = useState<SchemaMigrationProgress>();
+  const [index, setIndex] = useState<SqliteIndexDraft>({
+    table: "", terms: [{ column: "", descending: false }], unique: false,
+  });
   const [definition, setDefinition] = useState(current?.ddl ?? "");
   const [baseVersion, setBaseVersion] = useState(version);
   const [dirty, setDirty] = useState(false);
@@ -88,6 +94,7 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
     setOrder([]);
     setNewType("text");
     setColumn({ name: "", columnType: "text", notNull: false, unique: false });
+    setIndex({ table: "", terms: [{ column: "", descending: false }], unique: false });
     setDefinition(current?.ddl ?? "");
     setBaseVersion(version);
     setDirty(false);
@@ -120,6 +127,8 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
         case "changeColumnType": return { kind: action, table: target.name, column: selectedColumn, columnType: newType };
         case "dropColumn": return { kind: action, table: target.name, column: selectedColumn };
       }
+    } else if (target.kind === "index" && action === "defineIndex") {
+      return { ...index, kind: action, name, replace: target.name !== undefined };
     } else if (action === "defineObject") {
       return { kind: action, objectKind: target.kind, name, replace: target.name !== undefined, ddl: definition };
     }
@@ -181,7 +190,7 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
       <pre className="max-h-48 overflow-auto rounded border bg-muted p-2">{current.ddl}</pre>
     </details>}
     <fieldset disabled={readOnly || busy || Boolean(immutable) || absent} className="space-y-3">
-      {target.name !== undefined && <label className="flex items-center gap-2">操作
+      {(target.name !== undefined || target.kind === "index") && <label className="flex items-center gap-2">操作
         <select className={inputClass} value={action} onChange={event => {
           const next = event.target.value as Action;
           update(setAction, next);
@@ -198,8 +207,11 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
             <option value="reorderColumns">调整字段顺序</option>
             <option value="replaceTableDefinition">编辑约束与完整表定义</option>
             <option value="dropColumn">删除字段</option>
-          </> : <option value="defineObject">替换定义</option>}
-          <option value="dropObject">删除{objectNames[target.kind]}</option>
+          </> : <>
+            {target.kind === "index" && <option value="defineIndex">{target.name ? "重新定义索引" : "可视化索引"}</option>}
+            <option value="defineObject">{target.name ? "替换 SQL 定义" : "SQL 定义"}</option>
+          </>}
+          {target.name !== undefined && <option value="dropObject">删除{objectNames[target.kind]}</option>}
         </select>
       </label>}
       {(action === "dropColumn" || action === "renameColumn" || action === "changeColumnType") && <label className="flex items-center gap-2">字段
@@ -242,6 +254,7 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
           onChange={event => update(setColumn, { ...column, notNull: event.target.checked })} /> NOT NULL</label>
         <ColumnConstraints adding column={column} onChange={patch => update(setColumn, { ...column, ...patch })} />
       </div>}
+      {action === "defineIndex" && <IndexDefinitionFields draft={index} tables={tables} onChange={value => update(setIndex, value)} />}
       {(action === "defineObject" || action === "replaceTableDefinition") && <label className="block">完整 CREATE 定义
         <textarea className={`${inputClass} mt-1 block w-full font-mono`} rows={10} value={definition}
           maxLength={65536} spellCheck={false} onChange={event => update(setDefinition, event.target.value)} />
