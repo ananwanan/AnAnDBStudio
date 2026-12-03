@@ -49,6 +49,9 @@
     "allow-get-remote-result-page",
     "allow-browse-remote-table",
     "allow-choose-ssh-file",
+    "allow-plan-mysql-ddl",
+    "allow-apply-mysql-ddl",
+    "allow-edit-mysql-table",
     "core:window:allow-destroy",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

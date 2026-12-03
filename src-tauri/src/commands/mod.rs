@@ -1,6 +1,7 @@
 pub mod app_info;
 pub mod connections;
 pub mod export;
+pub mod mysql;
 pub mod remote;
 pub mod schema_compare;
 pub mod tools;

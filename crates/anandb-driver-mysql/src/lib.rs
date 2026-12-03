@@ -117,7 +117,8 @@ impl MySqlConnection {
             browse: true,
             transactions: server_version >= (5, 0, 0),
             explain: true,
-            ..DatabaseCapabilities::default()
+            editable_rows: true,
+            schema_designer: true,
         };
         Ok(Self {
             connection: Some(connection),

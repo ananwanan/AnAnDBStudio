@@ -1,4 +1,5 @@
 import { decodeToolFile, decodeToolId, decodeTools } from "./tool-protocol";
+import { decodeMySqlDdlPlan, decodeMySqlEditSummary } from "./mysql-mutation-protocol";
 import {
     decodeRemoteConnection, decodeRemoteDefinition, decodeRemoteJob, decodeRemotePage,
     decodeRemoteSchema, decodeRemoteTablePage,
@@ -533,6 +534,9 @@ const RESPONSE_DECODERS: {
     cancel_remote_query: decodeVoid,
     get_remote_result_page: value => decodeQueryResponse(() => decodeRemotePage(value)),
     browse_remote_table: value => decodeQueryResponse(() => decodeRemoteTablePage(value)),
+    plan_mysql_ddl: value => decodeQueryResponse(() => decodeMySqlDdlPlan(value)),
+    apply_mysql_ddl: value => decodeQueryResponse(() => decodeMySqlDdlPlan(value)),
+    edit_mysql_table: value => decodeQueryResponse(() => decodeMySqlEditSummary(value)),
 };
 
 export async function invokeIpc<C extends IpcCommandName>(

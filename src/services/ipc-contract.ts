@@ -1,6 +1,7 @@
 import type { Channel } from "@tauri-apps/api/core";
 import type { FileKind, ToolFile, ToolTask } from "./tool-protocol";
 import type { SchemaSyncPreview } from "./schema-sync";
+import type { MySqlMutationCommands } from "./mysql-mutation-protocol";
 import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
@@ -174,7 +175,7 @@ export interface UpdateProgress {
     total: number | null;
 }
 
-export interface IpcCommands extends RemoteCommands {
+export interface IpcCommands extends RemoteCommands, MySqlMutationCommands {
     plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
     commit_sqlite_schema_change: { args: CommitSchemaChangeArgs; result: SchemaChangePlan };
     pick_sqlite_tool_file: { args: { mode: "input" | "output"; kind: FileKind }; result: ToolFile | null };

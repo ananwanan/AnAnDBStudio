@@ -234,7 +234,7 @@ pub struct SchemaSnapshot {
     pub objects: Vec<SchemaObject>,
 }
 
-pub trait DatabaseConnection: Send {
+pub trait DatabaseConnection: Send + std::any::Any {
     fn info(&self) -> DatabaseInfo;
     fn cancellation(&self) -> Box<dyn QueryCancellation>;
     fn query(

@@ -258,7 +258,7 @@ impl SessionWorker {
         })
     }
 
-    fn call<T: Send + 'static>(
+    pub fn call<T: Send + 'static>(
         &self,
         run: impl FnOnce(&mut dyn DatabaseConnection) -> Result<T, DatabaseError> + Send + 'static,
     ) -> Result<T, DatabaseError> {

@@ -43,6 +43,9 @@ fn main() {
             "get_remote_result_page",
             "browse_remote_table",
             "choose_ssh_file",
+            "plan_mysql_ddl",
+            "apply_mysql_ddl",
+            "edit_mysql_table",
         ]),
     ))
     .expect("failed to generate Tauri application permissions");

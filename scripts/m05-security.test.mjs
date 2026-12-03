@@ -52,6 +52,9 @@ const commands = [
     "get_remote_result_page",
     "browse_remote_table",
     "choose_ssh_file",
+    "plan_mysql_ddl",
+    "apply_mysql_ddl",
+    "edit_mysql_table",
 ];
 
 test("only approved IPC commands are registered", () => {

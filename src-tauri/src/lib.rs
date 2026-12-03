@@ -74,6 +74,9 @@ pub fn run() {
             commands::remote::get_remote_result_page,
             commands::remote::browse_remote_table,
             ssh_connections::choose_ssh_file,
+            commands::mysql::plan_mysql_ddl,
+            commands::mysql::apply_mysql_ddl,
+            commands::mysql::edit_mysql_table,
         ])
         .build(tauri::generate_context!());
     match application {
