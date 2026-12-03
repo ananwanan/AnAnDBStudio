@@ -136,12 +136,16 @@ impl CreateTable {
             (false, true) => " WITHOUT ROWID",
             (false, false) => "",
         };
+        let sql = format!(
+            "CREATE TABLE main.{} (\n    {}\n){options};",
+            identifier(&self.name),
+            definitions.join(",\n    ")
+        );
+        if sql.len() > crate::schema::MAX_METADATA_TEXT_BYTES {
+            return Err("Table definition exceeds the 64 KiB schema metadata limit");
+        }
         Ok(CreateTablePlan {
-            sql: format!(
-                "CREATE TABLE main.{} (\n    {}\n){options};",
-                identifier(&self.name),
-                definitions.join(",\n    ")
-            ),
+            sql,
             affected_object: self.name.clone(),
         })
     }
@@ -277,6 +281,23 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn rejects_definitions_the_schema_reader_cannot_return() {
+        let mut table = table();
+        table.columns = (0..64)
+            .map(|i| ColumnDefinition {
+                name: format!("{}-{i}", "x".repeat(1000)),
+                column_type: ColumnType::Text,
+                not_null: true,
+                unique: true,
+            })
+            .collect();
+        assert_eq!(
+            table.plan(),
+            Err("Table definition exceeds the 64 KiB schema metadata limit")
+        );
     }
 
     #[test]

@@ -392,7 +392,7 @@ function decodeSchemaSnapshot(raw: unknown): SqliteSchemaSnapshot {
 
 function decodeCreateTablePlan(raw: unknown) {
     if (!isRecord(raw) || !isMetadataText(raw.affectedObject) ||
-        typeof raw.sql !== "string" || utf8ByteLength(raw.sql) > 600 * 1024) {
+        !isMetadataText(raw.sql)) {
         throw new IpcError("INVALID_RESPONSE", "Invalid SQLite create table plan");
     }
     return { sql: raw.sql, affectedObject: raw.affectedObject };
