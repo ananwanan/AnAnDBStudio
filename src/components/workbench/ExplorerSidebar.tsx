@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { RemoteExplorer } from "@/components/remote-database/RemoteExplorer";
 import type { RemoteSchemaObject } from "@/services/remote-database";
+import { useSqliteText } from "@/i18n/sqlite";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import type { SqliteSchemaObject, SqliteSchemaObjectKind } from "@/services/ipc-contract";
@@ -15,15 +16,11 @@ import {
 
 import { organizeConnection, useConnectionOrganization } from "@/stores/connection-organization";
 
-const GROUPS: ReadonlyArray<{ kind: SqliteSchemaObjectKind; title: string }> = [
-  { kind: "table", title: "Tables" },
-  { kind: "view", title: "Views" },
-  { kind: "index", title: "Indexes" },
-  { kind: "trigger", title: "Triggers" },
-];
+const GROUPS: readonly SqliteSchemaObjectKind[] = ["table", "view", "index", "trigger"];
 
-function SchemaObjectNode({ object, onBrowse, onDesign }: {
+function SchemaObjectNode({ object, onBrowse, onDesign, text }: {
   object: SqliteSchemaObject; onBrowse: () => void; onDesign?: () => void;
+  text: ReturnType<typeof useSqliteText>["explorer"];
 }) {
   const [menu, setMenu] = useState(false);
   const [showDefinition, setShowDefinition] = useState(false);
@@ -47,22 +44,22 @@ function SchemaObjectNode({ object, onBrowse, onDesign }: {
       </summary>
       <div className="pl-6 text-xs text-muted-foreground">
         {object.columns.length === 0 ? (
-          <div className="py-1">{object.kind === "index" || object.kind === "trigger" ? `所属表：${object.tableName}` : "无字段"}</div>
+          <div className="py-1">{object.kind === "index" || object.kind === "trigger" ? `${text.owningTable} · ${object.tableName}` : text.noColumns}</div>
         ) : object.columns.map((column) => (
           <div key={`${column.cid}:${column.name}`} className="flex flex-wrap items-center gap-1 py-1" title={column.defaultSql === null ? undefined : `DEFAULT ${column.defaultSql}`}>
-            {column.primaryKeyPosition > 0 && <KeyRound className="size-3 text-amber-500" aria-label="主键" />}
+            {column.primaryKeyPosition > 0 && <KeyRound className="size-3 text-amber-500" aria-label={text.primaryKey} />}
             <span className="break-all">{column.name}</span>
-            <span className="text-[10px] opacity-70">{column.declaredType || "(untyped)"}</span>
+            <span className="text-[10px] opacity-70">{column.declaredType || text.untyped}</span>
             {column.primaryKeyPosition > 0 && <span className="text-[10px]">PK{column.primaryKeyPosition}</span>}
             {column.notNull && <span className="text-[10px]">NOT NULL</span>}
-            {column.hidden !== 0 && <span className="text-[10px]">hidden:{column.hidden}</span>}
+            {column.hidden !== 0 && <span className="text-[10px]">{text.hidden} {column.hidden}</span>}
           </div>
         ))}
         {object.ddl && (
           <>
             <Button size="xs" variant="ghost" aria-expanded={showDefinition}
               onClick={() => setShowDefinition(!showDefinition)}>
-              {showDefinition ? "隐藏 DDL" : "查看 DDL"}
+              {showDefinition ? text.hideDdl : text.showDdl}
             </Button>
             {showDefinition && (
               <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded border bg-background p-2 text-foreground">
@@ -72,11 +69,11 @@ function SchemaObjectNode({ object, onBrowse, onDesign }: {
           </>
         )}
         {object.kind === "index" && object.ddl === null && (
-          <p className="py-1">SQLite 约束隐式创建的索引</p>
+          <p className="py-1">{text.implicitIndex}</p>
         )}
       </div>
     </details>
-    {menu && <div role="group" aria-label="数据库对象操作" className="ml-6 flex w-fit gap-1 rounded border bg-popover p-1 shadow-sm"
+    {menu && <div role="group" aria-label={text.objectActions} className="ml-6 flex w-fit gap-1 rounded border bg-popover p-1 shadow-sm"
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
       }}
@@ -88,11 +85,11 @@ function SchemaObjectNode({ object, onBrowse, onDesign }: {
       }}>
       {browsable && (
         <button type="button" autoFocus className="rounded px-2 py-1 text-xs hover:bg-muted"
-          onClick={() => { setMenu(false); onBrowse(); }}>查看数据</button>
+          onClick={() => { setMenu(false); onBrowse(); }}>{text.browse}</button>
       )}
       {onDesign && object.ddl && (
         <button type="button" className="rounded px-2 py-1 text-xs hover:bg-muted"
-          onClick={() => { setMenu(false); onDesign(); }}>设计结构</button>
+          onClick={() => { setMenu(false); onDesign(); }}>{text.design}</button>
       )}
       {object.ddl && (
         <button type="button" autoFocus={!browsable} className="rounded px-2 py-1 text-xs hover:bg-muted"
@@ -101,7 +98,7 @@ function SchemaObjectNode({ object, onBrowse, onDesign }: {
             setShowDefinition(true);
             setMenu(false);
             details.current?.querySelector("summary")?.focus();
-          }}>查看 DDL</button>
+          }}>{text.showDdl}</button>
       )}
     </div>}
     </div>
@@ -120,6 +117,7 @@ interface ExplorerSidebarProps {
 }
 
 export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, onDesignObject, onOpenTools, onOpenRemoteQuery, onOpenRemoteTable, onOpenPostgresDesigner }: ExplorerSidebarProps) {
+  const { explorer: text, objectKinds } = useSqliteText();
   const workspace = useSqliteWorkspace();
   const [browseError, setBrowseError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -138,13 +136,13 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
   const term = filter.trim().toLocaleLowerCase();
 
   return (
-    <aside aria-label="数据库资源管理器" className="flex h-full min-h-0 w-full flex-col bg-muted/30">
+    <aside aria-label={text.label} className="flex h-full min-h-0 w-full flex-col bg-muted/30">
       <div className="flex h-11 items-center justify-between gap-2 px-3">
         <div className="flex items-center gap-2">
           <FolderTree className="size-4 text-muted-foreground" />
-          <span className="text-xs font-semibold tracking-wide">EXPLORER</span>
+          <span className="text-xs font-semibold tracking-wide">{text.title}</span>
         </div>
-        <Button size="icon-xs" variant="ghost" aria-label="新建数据库连接" title="新建连接" onClick={onNewConnection}>
+        <Button size="icon-xs" variant="ghost" aria-label={text.newDatabase} title={text.newConnection} onClick={onNewConnection}>
           <Plus className="size-4" />
         </Button>
       </div>
@@ -152,23 +150,23 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
           <Database className="size-4 text-muted-foreground" />
-          数据库连接
+          {text.connections}
         </div>
-        {workspace.loading && <p role="status" className="text-xs text-muted-foreground">正在读取连接列表…</p>}
+        {workspace.loading && <p role="status" className="text-xs text-muted-foreground">{text.loadingConnections}</p>}
         {workspace.error && (
           <div role="alert" className="my-2 rounded border border-destructive/40 p-2 text-xs text-destructive">
             {workspace.error}
-            <Button size="xs" variant="ghost" onClick={dismissSqliteError}>清除</Button>
+            <Button size="xs" variant="ghost" onClick={dismissSqliteError}>{text.clear}</Button>
           </div>
         )}
         {!workspace.loading && workspace.connections.length === 0 && (
           <div className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            暂无数据库连接。使用上方 + 打开现有 SQLite 数据库。
+            {text.noConnections}
           </div>
         )}
         <div className="space-y-1">
           {[...groups].sort(([left], [right]) => left.localeCompare(right)).map(([group, members]) => (
-            <section key={group} aria-label={group || "未分组连接"} className="space-y-1">
+            <section key={group} aria-label={group || text.ungrouped} className="space-y-1">
               {group && <h3 className="break-words py-1 text-xs font-medium text-muted-foreground">{group}</h3>}
               {members.sort((left, right) => Number(organization(right.id).favorite) - Number(organization(left.id).favorite)).map(connection => (
             <div key={connection.id} className="rounded border border-border/60">
@@ -184,25 +182,25 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
                   <span className="truncate">{connection.path.split(/[/\\]/).pop() || connection.path}</span>
                   {connection.readOnly && <span className="shrink-0 text-[10px] text-muted-foreground">RO</span>}
                 </button>
-                <Button size="icon-xs" variant="ghost" aria-label={organization(connection.id).favorite ? "取消连接收藏" : "收藏连接"}
+                <Button size="icon-xs" variant="ghost" aria-label={organization(connection.id).favorite ? text.removeFavorite : text.addFavorite}
                   aria-pressed={organization(connection.id).favorite}
                   onClick={() => void organizeConnection(connection.path, { favorite: !organization(connection.id).favorite })
-                    .catch(error => setBrowseError(error instanceof Error ? error.message : "无法保存连接收藏。"))}>
+                    .catch(error => setBrowseError(error instanceof Error ? error.message : text.favoriteError))}>
                   <Star className={`size-3.5 ${organization(connection.id).favorite ? "fill-amber-400 text-amber-500" : ""}`} />
                 </Button>
                 <Button
-                  size="icon-xs" variant="ghost" title="刷新 Schema" aria-label={`刷新 ${connection.path}`}
+                  size="icon-xs" variant="ghost" title={text.refreshSchema} aria-label={`${text.refreshSchema} · ${connection.path}`}
                   disabled={workspace.closingIds.includes(connection.id)}
                   onClick={() => void refreshSqliteSchema(connection.id)}
                 ><RefreshCw className="size-3.5" /></Button>
                 <Button size="icon-xs" variant="ghost"
-                  title={connection.readOnly ? "以读写模式重新打开" : "以只读模式重新打开"}
-                  aria-label={connection.readOnly ? "以读写模式重新打开" : "以只读模式重新打开"}
+                  title={connection.readOnly ? text.openReadWrite : text.openReadOnly}
+                  aria-label={connection.readOnly ? text.openReadWrite : text.openReadOnly}
                   disabled={workspace.closingIds.includes(connection.id)}
                   onClick={() => void switchSqliteConnectionMode(connection.id).catch(() => undefined)}
                 >{connection.readOnly ? <LockKeyholeOpen className="size-3.5" /> : <LockKeyhole className="size-3.5" />}</Button>
                 <Button
-                  size="icon-xs" variant="ghost" title="关闭连接" aria-label={`关闭 ${connection.path}`}
+                  size="icon-xs" variant="ghost" title={text.closeConnection} aria-label={`${text.closeConnection} · ${connection.path}`}
                   disabled={workspace.closingIds.includes(connection.id)}
                   onClick={() => void removeSqliteConnection(connection.id).catch(() => undefined)}
                 ><Trash2 className="size-3.5" /></Button>
@@ -217,70 +215,70 @@ export function ExplorerSidebar({ onNewConnection, onOpenTable, onCreateTable, o
         {selected && (
           <div className="mt-3" key={selected.id}>
             {groupDraft === null ? (
-              <Button size="xs" variant="ghost" className="mb-2" onClick={() => setGroupDraft(organization(selected.id).group)}>连接分组</Button>
+              <Button size="xs" variant="ghost" className="mb-2" onClick={() => setGroupDraft(organization(selected.id).group)}>{text.connectionGroup}</Button>
             ) : <form className="mb-2 flex flex-wrap items-center gap-1" onSubmit={event => {
               event.preventDefault();
               void organizeConnection(selected.path, { group: groupDraft }).then(() => setGroupDraft(null))
-                .catch(error => setBrowseError(error instanceof Error ? error.message : "无法保存连接分组。"));
+                .catch(error => setBrowseError(error instanceof Error ? error.message : text.groupError));
             }}>
-              <input value={groupDraft} maxLength={40} aria-label="连接分组名称" placeholder="分组名称" autoFocus
+              <input value={groupDraft} maxLength={40} aria-label={text.groupLabel} placeholder={text.groupPlaceholder} autoFocus
                 className="min-w-20 flex-1 rounded border bg-background px-2 py-1 text-xs"
                 onChange={event => setGroupDraft(event.target.value)} />
-              <Button type="submit" size="xs" variant="outline">保存</Button>
-              <Button type="button" size="xs" variant="ghost" onClick={() => setGroupDraft(null)}>取消</Button>
+              <Button type="submit" size="xs" variant="outline">{text.save}</Button>
+              <Button type="button" size="xs" variant="ghost" onClick={() => setGroupDraft(null)}>{text.cancel}</Button>
             </form>}
             {onCreateTable && !selected.readOnly && (
               <Button size="xs" variant="outline" className="mb-2"
-                onClick={() => onCreateTable(selected.id)}>新建表</Button>
+                onClick={() => onCreateTable(selected.id)}>{text.newTable}</Button>
             )}
             {onOpenTools && (
               <Button size="xs" variant="outline" className="mb-2 ml-1"
-                onClick={() => onOpenTools(selected.id)}>导入、导出与维护</Button>
+                onClick={() => onOpenTools(selected.id)}>{text.tools}</Button>
             )}
             <input
               className="mb-2 w-full rounded border bg-background px-2 py-1 text-xs"
               type="search"
-              aria-label="筛选数据库对象"
-              placeholder="筛选表、视图、索引、触发器"
+              aria-label={text.filter}
+              placeholder={text.filterPlaceholder}
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             />
             {browseError && <p role="alert" className="py-1 text-xs text-destructive">{browseError}</p>}
             {schema?.status === "loading" && (
               <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-                <LoaderCircle className="size-3.5 animate-spin" /> 正在读取 Schema…
+                <LoaderCircle className="size-3.5 animate-spin" /> {text.loadingSchema}
               </p>
             )}
             {schema?.status === "error" && (
               <div role="alert" className="rounded border border-destructive/40 p-2 text-xs text-destructive">
                 {schema.message}
-                <Button size="xs" variant="ghost" onClick={() => void refreshSqliteSchema(selected.id)}>重试</Button>
+                <Button size="xs" variant="ghost" onClick={() => void refreshSqliteSchema(selected.id)}>{text.retry}</Button>
               </div>
             )}
-            {schema?.status === "ready" && GROUPS.map((group) => {
-              const matching = objects.filter((object) => object.kind === group.kind && (
+            {schema?.status === "ready" && GROUPS.map((kind) => {
+              const matching = objects.filter((object) => object.kind === kind && (
                 !term || object.name.toLocaleLowerCase().includes(term) ||
                 object.tableName.toLocaleLowerCase().includes(term) ||
                 object.columns.some((column) => column.name.toLocaleLowerCase().includes(term))
               ));
               return (
-                <details key={group.kind} className="group/category" open>
+                <details key={kind} className="group/category" open>
                   <summary className="flex cursor-pointer items-center gap-1 rounded px-1 py-1.5 text-xs font-semibold hover:bg-muted">
                     <ChevronRight className="size-3.5 transition-transform group-open/category:rotate-90" />
-                    {group.title} ({matching.length})
+                    {objectKinds[kind]} ({matching.length})
                   </summary>
-                  {group.kind !== "table" && !selected.readOnly && onDesignObject && (
-                    <Button size="xs" variant="ghost" onClick={() => onDesignObject(selected.id, group.kind)}>新建对象</Button>
+                  {kind !== "table" && !selected.readOnly && onDesignObject && (
+                    <Button size="xs" variant="ghost" onClick={() => onDesignObject(selected.id, kind)}>{text.createObject}</Button>
                   )}
-                  {matching.map((object) => <SchemaObjectNode key={`${object.kind}:${object.name}`} object={object}
+                  {matching.map((object) => <SchemaObjectNode key={`${object.kind}:${object.name}`} object={object} text={text}
                     onDesign={onDesignObject && !object.name.toLowerCase().startsWith("sqlite_") ?
                       () => onDesignObject(selected.id, object.kind, object.name) : undefined}
                     onBrowse={() => {
                     setBrowseError(null);
                     try { onOpenTable?.(selected.id, schema.snapshot.schema, object.name); }
-                    catch (error) { setBrowseError(error instanceof Error ? error.message : "无法打开数据标签"); }
+                    catch (error) { setBrowseError(error instanceof Error ? error.message : text.browseError); }
                   }} />)}
-                  {matching.length === 0 && <p className="pl-5 text-xs text-muted-foreground">无匹配对象</p>}
+                  {matching.length === 0 && <p className="pl-5 text-xs text-muted-foreground">{text.noMatch}</p>}
                 </details>
               );
             })}
