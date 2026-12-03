@@ -104,6 +104,95 @@ pub struct SchemaSnapshot {
     pub objects: Vec<SchemaObject>,
 }
 
+/// A name is scoped to a schema and object kind, not a physical root page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaObjectIdentity {
+    pub schema: String,
+    pub kind: SchemaObjectKind,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableDependencyImpact {
+    pub table: SchemaObjectIdentity,
+    /// Objects directly owned by the table (indexes and triggers).
+    pub owned: Vec<SchemaObjectIdentity>,
+    /// Child tables with at least one foreign key referencing this table.
+    pub referencing_tables: Vec<SchemaObjectIdentity>,
+    /// Views and non-owned triggers can contain arbitrary SQL references.
+    /// These are candidates for manual review, not proven dependency edges.
+    pub unresolved_sql_objects: Vec<SchemaObjectIdentity>,
+    /// False if SQLite's metadata alone cannot establish complete dependencies.
+    pub dependencies_complete: bool,
+}
+
+impl SchemaSnapshot {
+    fn identity(&self, object: &SchemaObject) -> SchemaObjectIdentity {
+        SchemaObjectIdentity {
+            schema: self.schema.clone(),
+            kind: object.kind,
+            name: object.name.clone(),
+        }
+    }
+
+    /// SQLite identifiers are ASCII case-insensitive, not Unicode-folded.
+    /// Never treat an unknown SQL dependency as evidence of independence.
+    pub fn table_dependency_impact(&self, table: &str) -> Option<TableDependencyImpact> {
+        let target = self.objects.iter().find(|object| {
+            object.kind == SchemaObjectKind::Table && object.name.eq_ignore_ascii_case(table)
+        })?;
+        let mut impact = TableDependencyImpact {
+            table: self.identity(target),
+            owned: Vec::new(),
+            referencing_tables: Vec::new(),
+            unresolved_sql_objects: Vec::new(),
+            dependencies_complete: false,
+        };
+        for object in &self.objects {
+            match object.kind {
+                SchemaObjectKind::Index | SchemaObjectKind::Trigger
+                    if object.table_name.eq_ignore_ascii_case(&target.name) =>
+                {
+                    impact.owned.push(self.identity(object));
+                }
+                SchemaObjectKind::Table if object.foreign_keys.iter().any(|key| {
+                    key.referenced_table.eq_ignore_ascii_case(&target.name)
+                }) => {
+                    impact.referencing_tables.push(self.identity(object));
+                }
+                SchemaObjectKind::View | SchemaObjectKind::Trigger => {
+                    impact.unresolved_sql_objects.push(self.identity(object));
+                }
+                _ => {}
+            }
+        }
+        // Owned triggers also need lossless SQL handling; virtual and shadow
+        // tables may have dependencies outside the ordinary metadata model.
+        impact.dependencies_complete = impact.unresolved_sql_objects.is_empty()
+            && !impact.owned.iter().any(|object| object.kind == SchemaObjectKind::Trigger)
+            && self.objects.iter().filter_map(|object| object.table_options.as_ref())
+                .all(|options| options.table_type == "table");
+        Some(impact)
+    }
+
+    /// Compare the entire bounded snapshot, not just the writable schema cookie.
+    /// This is structural equality, not a cryptographic revision or row-data check.
+    pub fn matches_structure(&self, current: &Self) -> bool {
+        self == current
+    }
+}
+
+/// Re-read metadata within the caller's existing transaction without nesting
+/// or committing it. A migration caller must acquire its write lock first
+/// (BEGIN IMMEDIATE) and retain it through all validation and mutation.
+pub fn read_schema_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+) -> Result<SchemaSnapshot, SqliteError> {
+    read_snapshot(transaction)
+}
+
 fn check_text(value: &str, used: &mut usize) -> Result<(), SqliteError> {
     if value.len() > MAX_METADATA_TEXT_BYTES
         || *used > MAX_SCHEMA_TEXT_BYTES.saturating_sub(value.len())
@@ -120,14 +209,20 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
     // Keep object enumeration and per-table column discovery on one snapshot.
     // A DEFERRED read transaction also works for read-only SQLite handles.
     let transaction = connection.transaction().map_err(SqliteError::Database)?;
-    let schema_version = transaction
+    let snapshot = read_schema_in_transaction(&transaction)?;
+    transaction.commit().map_err(SqliteError::Database)?;
+    Ok(snapshot)
+}
+
+fn read_snapshot(connection: &Connection) -> Result<SchemaSnapshot, SqliteError> {
+    let schema_version = connection
         .query_row("PRAGMA main.schema_version", [], |row| row.get(0))
         .map_err(SqliteError::Database)?;
     let mut objects = Vec::new();
     let mut text_bytes = 0usize;
 
     {
-        let mut statement = transaction
+        let mut statement = connection
             .prepare(
                 "SELECT type, name, tbl_name, sql
                  FROM main.sqlite_schema
@@ -191,7 +286,7 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
             continue;
         }
 
-        let mut statement = transaction
+        let mut statement = connection
             .prepare(
                 "SELECT cid, name, type, \"notnull\", dflt_value, pk, hidden
                  FROM pragma_table_xinfo(?1, ?2)
@@ -235,9 +330,8 @@ pub(crate) fn read_main_schema(connection: &mut Connection) -> Result<SchemaSnap
         if object.kind != SchemaObjectKind::Table {
             continue;
         }
-        read_table_details(&transaction, object, &mut text_bytes, &mut relation_entries)?;
+        read_table_details(connection, object, &mut text_bytes, &mut relation_entries)?;
     }
-    transaction.commit().map_err(SqliteError::Database)?;
     Ok(SchemaSnapshot {
         schema: "main".to_owned(),
         schema_version,
@@ -490,6 +584,48 @@ mod tests {
         assert!(index.terms.iter().any(|t| t.cid == -2 && t.descending && t.key));
         let seq = snapshot.objects.iter().find(|o| o.name == "seq").unwrap();
         assert!(seq.raw_ddl.as_deref().unwrap().contains("AUTOINCREMENT"));
+    }
+
+    #[test]
+    fn dependency_impact_preserves_identity_and_flags_unknown_sql() {
+        let fixture = Fixture::new(
+            "CREATE TABLE Parent(id INTEGER PRIMARY KEY);
+             CREATE TABLE Child(id INTEGER REFERENCES parent(id));
+             CREATE TABLE Other(id INTEGER);
+             CREATE INDEX ix ON Parent(id);
+             CREATE VIEW v AS SELECT id FROM Parent;
+             CREATE TRIGGER own AFTER INSERT ON Parent BEGIN SELECT 1; END;
+             CREATE TRIGGER external AFTER INSERT ON Other BEGIN SELECT id FROM Parent; END;",
+        );
+        let mut db = SqliteDatabase::open_existing(&fixture.file, OpenMode::ReadOnly).unwrap();
+        let snapshot = db.read_schema().unwrap();
+        let impact = snapshot.table_dependency_impact("PARENT").unwrap();
+        assert_eq!(impact.table.name, "Parent");
+        assert_eq!(impact.table.schema, "main");
+        assert_eq!(impact.referencing_tables.len(), 1);
+        assert_eq!(impact.referencing_tables[0].name, "Child");
+        assert!(impact.owned.iter().any(|object| object.name == "ix"));
+        assert!(impact.owned.iter().any(|object| object.name == "own"));
+        assert!(impact.unresolved_sql_objects.iter().any(|object| object.name == "v"));
+        assert!(impact.unresolved_sql_objects.iter().any(|object| object.name == "external"));
+        assert!(!impact.dependencies_complete);
+        assert!(snapshot.table_dependency_impact("missing").is_none());
+    }
+
+    #[test]
+    fn snapshot_comparison_detects_ddl_changes_even_when_cookie_is_reused() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE item(id INTEGER);").unwrap();
+        let expected = read_main_schema(&mut db).unwrap();
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).unwrap();
+        assert!(expected.matches_structure(&read_schema_in_transaction(&tx).unwrap()));
+        tx.execute_batch("ALTER TABLE item ADD COLUMN label TEXT;").unwrap();
+        tx.pragma_update(Some(rusqlite::DatabaseName::Main), "schema_version", expected.schema_version).unwrap();
+        let changed = read_schema_in_transaction(&tx).unwrap();
+        assert_eq!(expected.schema_version, changed.schema_version);
+        assert!(!expected.matches_structure(&changed));
+        tx.rollback().unwrap();
+        assert!(expected.matches_structure(&read_main_schema(&mut db).unwrap()));
     }
 
     #[test]
