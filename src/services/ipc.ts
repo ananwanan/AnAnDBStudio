@@ -9,6 +9,8 @@ import {
     type AppInfo,
     type SqliteConnectionInfo,
     type SqliteSchemaSnapshot,
+    type SqliteSchemaIdentity,
+    type SqliteTableDependencyImpact,
     type SqliteSchemaObject,
     type SqliteSchemaColumn,
     type SqliteSchemaObjectKind,
@@ -403,6 +405,37 @@ function decodeSchemaSnapshot(raw: unknown): SqliteSchemaSnapshot {
     return { schema: "main", objects };
 }
 
+function decodeTableDependencyImpact(raw: unknown): SqliteTableDependencyImpact {
+    const invalid = () => new IpcError("INVALID_RESPONSE", "Invalid SQLite table dependency report");
+    const identity = (value: unknown, kinds: readonly SqliteSchemaObjectKind[]): SqliteSchemaIdentity => {
+        if (!isRecord(value) || value.schema !== "main" ||
+            !kinds.includes(value.kind as SqliteSchemaObjectKind) ||
+            !isMetadataText(value.name) || value.name.length === 0) throw invalid();
+        return { schema: "main", kind: value.kind as SqliteSchemaObjectKind, name: value.name };
+    };
+    if (!isRecord(raw) || typeof raw.schemaVersion !== "number" ||
+        !Number.isInteger(raw.schemaVersion) || raw.schemaVersion < -2147483648 ||
+        raw.schemaVersion > 2147483647 || typeof raw.dependenciesComplete !== "boolean") throw invalid();
+    const table = identity(raw.table, ["table"]);
+    let count = 1;
+    let bytes = utf8ByteLength(table.name);
+    const list = (value: unknown, kinds: readonly SqliteSchemaObjectKind[]) => {
+        if (!Array.isArray(value) || value.length > MAX_SCHEMA_OBJECTS) throw invalid();
+        const entries = value.map(entry => identity(entry, kinds));
+        count += entries.length;
+        for (const entry of entries) bytes += utf8ByteLength(entry.name);
+        if (count > MAX_SCHEMA_OBJECTS + 1 || bytes > MAX_SCHEMA_TEXT_BYTES + MAX_METADATA_TEXT_BYTES ||
+            new Set(entries.map(entry => JSON.stringify([entry.kind, entry.name]))).size !== entries.length) throw invalid();
+        return entries;
+    };
+    const owned = list(raw.owned, ["index", "trigger"]);
+    const referencingTables = list(raw.referencingTables, ["table"]);
+    const unresolvedSqlObjects = list(raw.unresolvedSqlObjects, ["view", "trigger"]);
+    if (raw.dependenciesComplete && (unresolvedSqlObjects.length || owned.some(entry => entry.kind === "trigger"))) throw invalid();
+    return { schemaVersion: raw.schemaVersion, table, owned, referencingTables, unresolvedSqlObjects,
+        dependenciesComplete: raw.dependenciesComplete };
+}
+
 // Rust's unit type is serialized as null by Tauri.
 // Undefined is also accepted for mocked transports.
 function decodeVoid(response: unknown): void {
@@ -438,6 +471,7 @@ const RESPONSE_DECODERS: {
     list_sqlite_connections: decodeSqliteConnectionList,
     close_sqlite_connection: decodeVoid,
     get_sqlite_schema: decodeSchemaSnapshot,
+    get_sqlite_table_dependencies: decodeTableDependencyImpact,
 };
 
 export async function invokeIpc<C extends IpcCommandName>(
