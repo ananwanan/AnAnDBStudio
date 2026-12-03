@@ -7,6 +7,7 @@ const options = [
   ["real", "小数"],
   ["text", "文本"],
   ["currentTimestamp", "CURRENT_TIMESTAMP"],
+  ["expression", "SQL 表达式"],
 ] as const;
 
 export function ColumnDefaultControl({ value, onChange }: {
@@ -18,7 +19,7 @@ export function ColumnDefaultControl({ value, onChange }: {
       <select className="rounded border bg-background px-2 py-1" value={value?.kind ?? ""} onChange={event => {
         const kind = event.target.value;
         if (kind === "null" || kind === "currentTimestamp") onChange({ kind });
-        else if (kind === "integer" || kind === "real" || kind === "text") onChange({ kind, value: "" });
+        else if (kind === "integer" || kind === "real" || kind === "text" || kind === "expression") onChange({ kind, value: "" });
         else onChange();
       }}>
         {options.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}

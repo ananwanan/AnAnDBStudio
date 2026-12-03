@@ -134,6 +134,49 @@ pub(super) fn references_name(sql: &str, name: &str) -> bool {
     }
 }
 
+pub(crate) fn validate_expression(expression: &str) -> Result<(), &'static str> {
+    if expression.trim().is_empty() || expression.len() > 4096 || expression.contains('\0') {
+        return Err("SQL expressions must contain 1–4096 bytes and cannot contain NUL");
+    }
+    let mut tokens = Tokens::new(expression);
+    let mut depth = 0u32;
+    let mut has_token = false;
+    while let Some(token) = tokens.next().map_err(|_| "Incomplete SQLite expression")? {
+        has_token = true;
+        match token.text {
+            "(" => depth += 1,
+            ")" => depth = depth.checked_sub(1).ok_or("Unbalanced SQLite expression")?,
+            ";" => return Err("Statement separators are not allowed in SQLite expressions"),
+            "," if depth == 0 => return Err("Expected one SQLite expression"),
+            _ => {}
+        }
+    }
+    if depth != 0 || !has_token {
+        return Err("Incomplete SQLite expression");
+    }
+    Ok(())
+}
+
+pub(super) fn rename_table_definition(
+    ddl: &str,
+    name: &str,
+    temporary: &str,
+) -> ChangeResult<String> {
+    let qualified = qualify_definition(SchemaObjectKind::Table, name, ddl)?;
+    let mut tokens = Tokens::new(&qualified);
+    tokens.required()?;
+    tokens.required()?;
+    tokens.required()?;
+    tokens.required()?;
+    let source = tokens.required()?;
+    Ok(format!(
+        "{}{}{}",
+        &qualified[..source.start],
+        identifier(temporary),
+        &qualified[source.end..]
+    ))
+}
+
 pub(super) fn qualify_definition(
     kind: SchemaObjectKind,
     name: &str,
@@ -169,6 +212,9 @@ pub(super) fn qualify_definition(
     }
     if !source.identifier().eq_ignore_ascii_case(name) {
         return Err("The name in CREATE must match the selected SQLite object".into());
+    }
+    if kind == SchemaObjectKind::Table && !next.is("(") {
+        return Err("Expected a complete CREATE TABLE column definition".into());
     }
     if kind == SchemaObjectKind::Index && !next.is("ON") {
         return Err("Expected an index table after ON".into());

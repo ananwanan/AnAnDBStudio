@@ -1,3 +1,4 @@
+import type { Channel } from "@tauri-apps/api/core";
 import type { ResultInfo, ResultPage, TableRequest } from "./browse-protocol";
 import type { QueryJob } from "./query-protocol";
 import type { EditResult } from "./edit-protocol";
@@ -76,7 +77,7 @@ export type SqliteColumnType = "integer" | "real" | "text" | "blob" | "any" | "n
 
 export type SqliteColumnDefault =
     | { kind: "null" | "currentTimestamp" }
-    | { kind: "integer" | "real" | "text"; value: string };
+    | { kind: "integer" | "real" | "text" | "expression"; value: string };
 
 export interface SqliteColumnDefinition {
     name: string;
@@ -84,6 +85,20 @@ export interface SqliteColumnDefinition {
     notNull: boolean;
     unique: boolean;
     default?: SqliteColumnDefault;
+    collation?: "binary" | "nocase" | "rtrim";
+    generated?: { expression: string; stored: boolean };
+    check?: string;
+}
+
+export type SqliteReferentialAction = "noAction" | "restrict" | "cascade" | "setNull" | "setDefault";
+
+export interface SqliteForeignKeyDraft {
+    columns: number[];
+    targetTable: string;
+    targetColumns: string[];
+    onUpdate: SqliteReferentialAction;
+    onDelete: SqliteReferentialAction;
+    deferred: boolean;
 }
 
 export interface SqliteTableDraft {
@@ -93,6 +108,8 @@ export interface SqliteTableDraft {
     autoIncrement: boolean;
     strict: boolean;
     withoutRowid: boolean;
+    checks?: string[];
+    foreignKeys?: SqliteForeignKeyDraft[];
 }
 
 export interface SqliteCreateTablePlan {
@@ -104,6 +121,9 @@ export type SchemaChange =
     | { kind: "renameTable"; table: string; name: string }
     | { kind: "renameColumn"; table: string; column: string; name: string }
     | { kind: "addColumn"; table: string; column: SqliteColumnDefinition }
+    | { kind: "replaceTableDefinition"; table: string; ddl: string }
+    | { kind: "reorderColumns"; table: string; columns: string[] }
+    | { kind: "changeColumnType"; table: string; column: string; columnType: SqliteColumnType }
     | { kind: "dropColumn"; table: string; column: string }
     | { kind: "dropObject"; objectKind: SqliteSchemaObjectKind; name: string }
     | { kind: "defineObject"; objectKind: Exclude<SqliteSchemaObjectKind, "table">; name: string; ddl: string; replace: boolean };
@@ -114,11 +134,26 @@ export interface SchemaChangePlan {
     affectedObjects: readonly string[];
     warnings: readonly string[];
     destructive: boolean;
+    requiresBackup: boolean;
+    definitionBefore: string | null;
+    definitionAfter: string | null;
+}
+
+export type SchemaMigrationProgress =
+    | { stage: "backup" | "applying"; completed: number; total: number }
+    | { stage: "verifying" };
+
+interface CommitSchemaChangeArgs {
+    id: string;
+    operationId: string;
+    payload: string;
+    expectedVersion: number;
+    progress: Channel<SchemaMigrationProgress>;
 }
 
 export interface IpcCommands {
     plan_sqlite_schema_change: { args: { id: string; payload: string }; result: SchemaChangePlan };
-    commit_sqlite_schema_change: { args: { id: string; operationId: string; payload: string; expectedVersion: number }; result: SchemaChangePlan };
+    commit_sqlite_schema_change: { args: CommitSchemaChangeArgs; result: SchemaChangePlan };
     plan_sqlite_create_table: { args: { payload: string }; result: SqliteCreateTablePlan };
     create_sqlite_table: { args: { id: string; payload: string; expectedVersion: number }; result: SqliteCreateTablePlan };
     start_sqlite_query: { args: { id: string; sql: string; timeoutMs: number; capture?: boolean }; result: string };

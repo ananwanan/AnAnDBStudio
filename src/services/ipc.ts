@@ -408,7 +408,9 @@ function readPlanStrings(raw: unknown, limit: number): string[] {
 function decodeSchemaChangePlan(raw: unknown) {
     if (!isRecord(raw) || typeof raw.schemaVersion !== "number" ||
         !Number.isInteger(raw.schemaVersion) || raw.schemaVersion < -2147483648 || raw.schemaVersion > 2147483647 ||
-        typeof raw.destructive !== "boolean") {
+        typeof raw.destructive !== "boolean" || typeof raw.requiresBackup !== "boolean" ||
+        !(raw.definitionBefore === null || isMetadataText(raw.definitionBefore)) ||
+        !(raw.definitionAfter === null || isMetadataText(raw.definitionAfter))) {
         throw new IpcError("INVALID_RESPONSE", "Invalid SQLite migration plan");
     }
     return {
@@ -417,6 +419,9 @@ function decodeSchemaChangePlan(raw: unknown) {
         affectedObjects: readPlanStrings(raw.affectedObjects, MAX_SCHEMA_OBJECTS + 16),
         warnings: readPlanStrings(raw.warnings, 16),
         destructive: raw.destructive,
+        requiresBackup: raw.requiresBackup,
+        definitionBefore: raw.definitionBefore,
+        definitionAfter: raw.definitionAfter,
     };
 }
 

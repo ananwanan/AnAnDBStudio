@@ -21,7 +21,7 @@ pub enum ColumnType {
 }
 
 impl ColumnType {
-    fn sql(self) -> &'static str {
+    pub(crate) fn sql(self) -> &'static str {
         match self {
             Self::Integer => "INTEGER",
             Self::Real => "REAL",
@@ -42,6 +42,12 @@ pub struct ColumnDefinition {
     pub unique: bool,
     #[serde(default)]
     pub default: Option<ColumnDefault>,
+    #[serde(default)]
+    pub collation: Option<Collation>,
+    #[serde(default)]
+    pub generated: Option<GeneratedColumn>,
+    #[serde(default)]
+    pub check: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +63,7 @@ pub enum ColumnDefault {
     Real(String),
     Text(String),
     CurrentTimestamp,
+    Expression(String),
 }
 
 impl ColumnDefault {
@@ -64,6 +71,7 @@ impl ColumnDefault {
         Ok(match self {
             Self::Null => "NULL".into(),
             Self::CurrentTimestamp => "CURRENT_TIMESTAMP".into(),
+            Self::Expression(expression) => parenthesized_expression(expression)?,
             Self::Integer(value) => value
                 .parse::<i64>()
                 .map_err(|_| "Default INTEGER must be in int64 range")?
@@ -89,6 +97,59 @@ impl ColumnDefault {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Collation {
+    Binary,
+    Nocase,
+    Rtrim,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedColumn {
+    pub expression: String,
+    pub stored: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReferentialAction {
+    NoAction,
+    Restrict,
+    Cascade,
+    SetNull,
+    SetDefault,
+}
+
+impl ReferentialAction {
+    fn sql(&self) -> &'static str {
+        match self {
+            Self::NoAction => "NO ACTION",
+            Self::Restrict => "RESTRICT",
+            Self::Cascade => "CASCADE",
+            Self::SetNull => "SET NULL",
+            Self::SetDefault => "SET DEFAULT",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ForeignKeyDefinition {
+    pub columns: Vec<usize>,
+    pub target_table: String,
+    pub target_columns: Vec<String>,
+    pub on_update: ReferentialAction,
+    pub on_delete: ReferentialAction,
+    pub deferred: bool,
+}
+
+fn parenthesized_expression(expression: &str) -> Result<String, &'static str> {
+    crate::schema_change::validate_expression(expression)?;
+    Ok(format!("(\n{expression}\n)"))
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreateTable {
     pub name: String,
@@ -98,6 +159,10 @@ pub struct CreateTable {
     pub auto_increment: bool,
     pub strict: bool,
     pub without_rowid: bool,
+    #[serde(default)]
+    pub foreign_keys: Vec<ForeignKeyDefinition>,
+    #[serde(default)]
+    pub checks: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -133,6 +198,29 @@ pub(crate) fn render_column(
     }
     if column.unique {
         definition.push_str(" UNIQUE");
+    }
+    if let Some(collation) = &column.collation {
+        definition.push_str(match collation {
+            Collation::Binary => " COLLATE BINARY",
+            Collation::Nocase => " COLLATE NOCASE",
+            Collation::Rtrim => " COLLATE RTRIM",
+        });
+    }
+    if let Some(generated) = &column.generated {
+        if column.default.is_some() || auto_increment {
+            return Err("A generated column cannot have a default or AUTOINCREMENT");
+        }
+        definition.push_str(" GENERATED ALWAYS AS ");
+        definition.push_str(&parenthesized_expression(&generated.expression)?);
+        definition.push_str(if generated.stored {
+            " STORED"
+        } else {
+            " VIRTUAL"
+        });
+    }
+    if let Some(check) = &column.check {
+        definition.push_str(" CHECK ");
+        definition.push_str(&parenthesized_expression(check)?);
     }
     if let Some(default) = &column.default {
         definition.push_str(" DEFAULT ");
@@ -192,6 +280,60 @@ impl CreateTable {
             definitions.push(format!("PRIMARY KEY ({})", key.join(", ")));
         }
 
+        if self.foreign_keys.len() > 256 || self.checks.len() > 256 {
+            return Err(
+                "A table supports at most 256 foreign keys and 256 table CHECK constraints in the designer",
+            );
+        }
+        for key in &self.foreign_keys {
+            validate_name(&key.target_table)?;
+            let mut local = HashSet::new();
+            if key.columns.is_empty()
+                || key
+                    .columns
+                    .iter()
+                    .any(|&column| column >= self.columns.len() || !local.insert(column))
+            {
+                return Err("Foreign key positions must identify distinct existing columns");
+            }
+            if !key.target_columns.is_empty() && key.target_columns.len() != key.columns.len() {
+                return Err("Referenced and local foreign key columns must have the same count");
+            }
+            let referenced = key
+                .target_columns
+                .iter()
+                .map(|name| {
+                    validate_name(name)?;
+                    Ok(identifier(name))
+                })
+                .collect::<Result<Vec<_>, &str>>()?;
+            let reference_columns = if referenced.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", referenced.join(", "))
+            };
+            let columns = key
+                .columns
+                .iter()
+                .map(|&position| identifier(&self.columns[position].name))
+                .collect::<Vec<_>>();
+            definitions.push(format!(
+                "FOREIGN KEY ({}) REFERENCES {}{reference_columns} ON UPDATE {} ON DELETE {}{}",
+                columns.join(", "),
+                identifier(&key.target_table),
+                key.on_update.sql(),
+                key.on_delete.sql(),
+                if key.deferred {
+                    " DEFERRABLE INITIALLY DEFERRED"
+                } else {
+                    ""
+                }
+            ));
+        }
+        for check in &self.checks {
+            definitions.push(format!("CHECK {}", parenthesized_expression(check)?));
+        }
+
         let options = match (self.strict, self.without_rowid) {
             (true, true) => " STRICT, WITHOUT ROWID",
             (true, false) => " STRICT",
@@ -249,6 +391,17 @@ impl CreateTablePlan {
             return Err("Connection closed before table creation".into());
         }
         transaction.execute(&self.sql, []).map_err(sqlite_error)?;
+        // Preparing this check also detects mismatched referenced keys in an empty table.
+        let mut check = transaction
+            .prepare("SELECT 1 FROM pragma_foreign_key_check(?1, 'main') LIMIT 1")
+            .map_err(sqlite_error)?;
+        if check
+            .exists([&self.affected_object])
+            .map_err(sqlite_error)?
+        {
+            return Err("SQLite foreign key check failed for the new table".into());
+        }
+        drop(check);
         if closed.load(Ordering::Relaxed) {
             return Err("Connection closed before table creation committed".into());
         }
@@ -274,6 +427,9 @@ mod tests {
                     not_null: true,
                     unique: false,
                     default: None,
+                    collation: None,
+                    generated: None,
+                    check: None,
                 },
                 ColumnDefinition {
                     name: "值".into(),
@@ -281,12 +437,17 @@ mod tests {
                     not_null: true,
                     unique: true,
                     default: None,
+                    collation: None,
+                    generated: None,
+                    check: None,
                 },
             ],
             primary_key: vec![1, 0],
             auto_increment: false,
             strict: true,
             without_rowid: true,
+            checks: Vec::new(),
+            foreign_keys: Vec::new(),
         }
     }
 
@@ -357,6 +518,9 @@ mod tests {
                 not_null: true,
                 unique: true,
                 default: None,
+                collation: None,
+                generated: None,
+                check: None,
             })
             .collect();
         assert_eq!(

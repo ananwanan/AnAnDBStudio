@@ -1,4 +1,5 @@
-import { ColumnDefaultControl } from "./ColumnDefaultControl";
+import { ColumnConstraints } from "./ColumnConstraints";
+import { TableConstraints } from "./TableConstraints";
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Button } from "@/components/ui/button";
@@ -72,14 +73,17 @@ export function CreateTablePanel({ api, params }: IDockviewPanelProps<{ connecti
       ...draft,
       columns: draft.columns.filter((_, i) => i !== index),
       primaryKey: draft.primaryKey.filter(i => i !== index).map(i => i > index ? i - 1 : i),
+      foreignKeys: draft.foreignKeys?.map(key => ({ ...key, columns: key.columns.map(i => i > index ? i - 1 : i) })),
     });
   }
 
   function moveColumn(index: number, destination: number) {
     const columns = [...draft.columns];
     [columns[index], columns[destination]] = [columns[destination], columns[index]];
-    const primaryKey = draft.primaryKey.map(i => i === index ? destination : i === destination ? index : i);
-    update({ ...draft, columns, primaryKey });
+    const remap = (i: number) => i === index ? destination : i === destination ? index : i;
+    update({ ...draft, columns, primaryKey: draft.primaryKey.map(remap),
+      foreignKeys: draft.foreignKeys?.map(key => ({ ...key, columns: key.columns.map(remap) })),
+    });
   }
 
   async function review() {
@@ -146,10 +150,10 @@ export function CreateTablePanel({ api, params }: IDockviewPanelProps<{ connecti
               onChange={event => changeColumn(index, { notNull: event.target.checked })} /> NOT NULL</label>
             <label><input type="checkbox" checked={column.unique}
               onChange={event => changeColumn(index, { unique: event.target.checked })} /> UNIQUE</label>
-            <ColumnDefaultControl value={column.default} onChange={value => changeColumn(index, { default: value })} />
+            <ColumnConstraints column={column} onChange={patch => changeColumn(index, patch)} />
             <Button size="xs" variant="ghost" disabled={index === 0} onClick={() => moveColumn(index, index - 1)}>上移</Button>
             <Button size="xs" variant="ghost" disabled={index === draft.columns.length - 1} onClick={() => moveColumn(index, index + 1)}>下移</Button>
-            <Button size="xs" variant="ghost" disabled={draft.columns.length === 1} onClick={() => removeColumn(index)}>移除</Button>
+            <Button size="xs" variant="ghost" disabled={draft.columns.length === 1 || draft.foreignKeys?.some(key => key.columns.includes(index))} onClick={() => removeColumn(index)}>移除</Button>
           </div>
         ))}
         <div className="flex flex-wrap items-center gap-3">
@@ -162,6 +166,7 @@ export function CreateTablePanel({ api, params }: IDockviewPanelProps<{ connecti
           <label><input type="checkbox" checked={draft.autoIncrement}
             onChange={event => update({ ...draft, autoIncrement: event.target.checked })} /> AUTOINCREMENT</label>
         </div>
+        <TableConstraints draft={draft} onChange={update} />
         <div className="flex flex-wrap gap-2">
           <Button disabled={version === undefined} onClick={() => void review()}>预览 SQL</Button>
           <Button variant="ghost" disabled={draft === initialDraft} onClick={reset}>重置草稿</Button>

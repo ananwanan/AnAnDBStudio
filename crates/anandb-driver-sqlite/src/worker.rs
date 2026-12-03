@@ -1,7 +1,9 @@
 //! One owning thread per SQLite connection, with one bounded result slot.
 use crate::ddl::{CreateTable, CreateTablePlan};
 use crate::edit::{self, EditRequest, EditResult};
-use crate::schema_change::{self, SchemaChange, SchemaChangePlan};
+use crate::schema_change::{
+    self, SchemaChange, SchemaChangePlan, SchemaMigration, SchemaMigrationProgress,
+};
 use crate::{
     SchemaSnapshot, SqliteDatabase, SqliteError,
     browse::{
@@ -268,6 +270,8 @@ impl ConnectionWorker {
         operation_id: String,
         change: SchemaChange,
         expected_version: i64,
+        backup: Option<std::path::PathBuf>,
+        progress: impl Fn(SchemaMigrationProgress) + Send + 'static,
     ) -> Result<SchemaChangePlan, String> {
         validate_operation_id(&operation_id).map_err(|_| "Invalid schema change operation ID")?;
         let (reply, receiver) = mpsc::sync_channel(1);
@@ -307,8 +311,13 @@ impl ConnectionWorker {
                             db,
                             change,
                             expected_version,
-                            &closed,
-                            &cancel_flag,
+                            SchemaMigration {
+                                backup: backup.as_deref(),
+                                closed: &closed,
+                                cancelled: &cancel_flag,
+                                deadline,
+                                progress: &progress,
+                            },
                         )
                     });
                 let _ = db.progress_handler(0, None::<fn() -> bool>);

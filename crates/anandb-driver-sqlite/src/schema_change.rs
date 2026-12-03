@@ -1,16 +1,20 @@
 //! Preview and apply bounded, versioned SQLite schema changes.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use fallible_iterator::FallibleIterator;
 use rusqlite::{Batch, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::browse::table::{identifier, schema_version};
-use crate::ddl::{ColumnDefinition, render_column, validate_name};
+use crate::ddl::{ColumnDefinition, ColumnType, render_column, validate_name};
 use crate::schema::{SchemaObject, SchemaObjectKind, SchemaSnapshot};
 
+mod rebuild;
 mod sql;
+pub(crate) use sql::validate_expression;
 use sql::{qualify_definition, references_name};
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +37,19 @@ pub enum SchemaChange {
     AddColumn {
         table: String,
         column: ColumnDefinition,
+    },
+    ReplaceTableDefinition {
+        table: String,
+        ddl: String,
+    },
+    ReorderColumns {
+        table: String,
+        columns: Vec<String>,
+    },
+    ChangeColumnType {
+        table: String,
+        column: String,
+        column_type: ColumnType,
     },
     DropColumn {
         table: String,
@@ -58,6 +75,37 @@ pub struct SchemaChangePlan {
     pub affected_objects: Vec<String>,
     pub warnings: Vec<String>,
     pub destructive: bool,
+    pub requires_backup: bool,
+    pub definition_before: Option<String>,
+    pub definition_after: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "stage", rename_all = "camelCase")]
+pub enum SchemaMigrationProgress {
+    Backup { completed: u32, total: u32 },
+    Applying { completed: usize, total: usize },
+    Verifying,
+}
+
+pub(crate) struct SchemaMigration<'a> {
+    pub backup: Option<&'a Path>,
+    pub closed: &'a AtomicBool,
+    pub cancelled: &'a AtomicBool,
+    pub deadline: Instant,
+    pub progress: &'a dyn Fn(SchemaMigrationProgress),
+}
+
+impl SchemaMigration<'_> {
+    fn check(&self) -> ChangeResult<()> {
+        if self.closed.load(Ordering::Acquire) || self.cancelled.load(Ordering::Acquire) {
+            return Err("Schema change cancelled before commit".into());
+        }
+        if Instant::now() >= self.deadline {
+            return Err("Schema change exceeded its time limit".into());
+        }
+        Ok(())
+    }
 }
 
 type ChangeResult<T> = Result<T, String>;
@@ -141,12 +189,32 @@ fn drop_statement(kind: SchemaObjectKind, name: &str) -> String {
 
 impl SchemaChange {
     pub(crate) fn plan(&self, snapshot: &SchemaSnapshot) -> ChangeResult<SchemaChangePlan> {
+        self.plan_internal(snapshot).map(|(plan, _)| plan)
+    }
+
+    pub fn requires_backup(&self) -> bool {
+        matches!(
+            self,
+            Self::ReorderColumns { .. }
+                | Self::ChangeColumnType { .. }
+                | Self::ReplaceTableDefinition { .. }
+        )
+    }
+
+    fn plan_internal(
+        &self,
+        snapshot: &SchemaSnapshot,
+    ) -> ChangeResult<(SchemaChangePlan, Option<rebuild::RebuildPlan>)> {
+        let mut rebuild_plan = None;
         let mut plan = SchemaChangePlan {
             schema_version: snapshot.schema_version,
             sql: Vec::new(),
             affected_objects: Vec::new(),
             warnings: Vec::new(),
             destructive: false,
+            requires_backup: false,
+            definition_before: None,
+            definition_after: None,
         };
         let name = match self {
             Self::RenameTable {
@@ -206,6 +274,43 @@ impl SchemaChange {
                     "ALTER TABLE main.{} ADD COLUMN {definition};",
                     identifier(source)
                 ));
+                source
+            }
+            Self::ReplaceTableDefinition { table: source, ddl } => {
+                rebuild_plan = Some(rebuild::plan(
+                    snapshot,
+                    table(snapshot, source)?,
+                    rebuild::TableDefinitionEdit::Definition(ddl),
+                    &mut plan,
+                )?);
+                source
+            }
+            Self::ReorderColumns {
+                table: source,
+                columns,
+            } => {
+                rebuild_plan = Some(rebuild::plan(
+                    snapshot,
+                    table(snapshot, source)?,
+                    rebuild::TableDefinitionEdit::Reorder(columns),
+                    &mut plan,
+                )?);
+                source
+            }
+            Self::ChangeColumnType {
+                table: source,
+                column,
+                column_type,
+            } => {
+                rebuild_plan = Some(rebuild::plan(
+                    snapshot,
+                    table(snapshot, source)?,
+                    rebuild::TableDefinitionEdit::ChangeType {
+                        column,
+                        sql_type: column_type.sql(),
+                    },
+                    &mut plan,
+                )?);
                 source
             }
             Self::DropColumn {
@@ -297,7 +402,7 @@ impl SchemaChange {
         if plan.affected_objects.len() > 1 {
             plan.warnings.push("Review the affected objects for changes to dependent names, constraints and behavior.".into());
         }
-        Ok(plan)
+        Ok((plan, rebuild_plan))
     }
 }
 
@@ -345,10 +450,35 @@ pub(crate) fn apply_change(
     connection: &mut Connection,
     change: SchemaChange,
     expected_version: i64,
-    closed: &AtomicBool,
-    cancelled: &AtomicBool,
+    migration: SchemaMigration<'_>,
 ) -> ChangeResult<SchemaChangePlan> {
     check_writer(connection)?;
+    migration.check()?;
+    let backed_up_data_version = if change.requires_backup() {
+        let path = migration
+            .backup
+            .ok_or("Choose a backup destination before rebuilding the table")?;
+        if schema_version(connection).map_err(error)? != expected_version {
+            return Err(
+                "SQLite schema changed after preview. Refresh the schema and review again.".into(),
+            );
+        }
+        let data_version: i64 = connection
+            .pragma_query_value(Some("main"), "data_version", |row| row.get(0))
+            .map_err(error)?;
+        rebuild::backup_database(
+            connection,
+            path,
+            || migration.check(),
+            |completed, total| {
+                (migration.progress)(SchemaMigrationProgress::Backup { completed, total });
+            },
+        )?;
+        Some(data_version)
+    } else {
+        None
+    };
+
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
@@ -357,23 +487,39 @@ pub(crate) fn apply_change(
             "SQLite schema changed after preview. Refresh the schema and review again.".into(),
         );
     }
+    if let Some(expected) = backed_up_data_version {
+        let current: i64 = transaction
+            .pragma_query_value(Some("main"), "data_version", |row| row.get(0))
+            .map_err(error)?;
+        if current != expected {
+            return Err("Database data changed while the backup was running. Rebuild was stopped; the backup file was retained.".into());
+        }
+    }
     let snapshot = crate::schema::read_schema_snapshot(&transaction).map_err(error)?;
-    let plan = change.plan(&snapshot)?;
-    let check = || {
-        if closed.load(Ordering::Acquire) || cancelled.load(Ordering::Acquire) {
-            return Err("Schema change cancelled before commit".to_string());
+    let (plan, rebuild) = change.plan_internal(&snapshot)?;
+    let row_count = rebuild
+        .as_ref()
+        .map(|rebuild| rebuild.verify_before(&transaction))
+        .transpose()?;
+    migration.check()?;
+    for (completed, step) in plan.sql.iter().enumerate() {
+        (migration.progress)(SchemaMigrationProgress::Applying {
+            completed,
+            total: plan.sql.len(),
+        });
+        let rows = execute_one(&transaction, step)?;
+        if completed == 1
+            && let Some((rebuild, expected)) = rebuild.as_ref().zip(row_count)
+        {
+            rebuild.verify_copy(&transaction, expected, rows)?;
         }
-        Ok(())
-    };
-    let result: ChangeResult<()> = (|| {
-        check()?;
-        for step in &plan.sql {
-            execute_one(&transaction, step)?;
-            check()?;
-        }
-        Ok(())
-    })();
-    result?;
+        migration.check()?;
+    }
+    if let Some(rebuild) = rebuild {
+        (migration.progress)(SchemaMigrationProgress::Verifying);
+        rebuild.verify_after(&transaction)?;
+    }
+    migration.check()?;
     transaction.commit().map_err(error)?;
     Ok(plan)
 }

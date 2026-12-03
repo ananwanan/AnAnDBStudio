@@ -4,17 +4,17 @@ import { Button } from "@/components/ui/button";
 import type { DockApi } from "@/lib/dock-layout";
 import { refreshConnectionTables, registerEditGuard } from "@/lib/edit-lifecycle";
 import type {
-  SchemaChange, SchemaChangePlan, SqliteColumnDefinition, SqliteColumnType,
+  SchemaChange, SchemaChangePlan, SchemaMigrationProgress, SqliteColumnDefinition, SqliteColumnType,
   SqliteSchemaObject, SqliteSchemaObjectKind,
 } from "@/services/ipc-contract";
 import { cancelSchemaChange, commitSchemaChange, planSchemaChange } from "@/services/sqlite-schema-change";
 import { refreshSqliteSchema, useSqliteWorkspace } from "@/stores/sqlite-workspace";
-import { ColumnDefaultControl } from "./ColumnDefaultControl";
+import { ColumnConstraints } from "./ColumnConstraints";
 
 type Target = { kind: SqliteSchemaObjectKind; name: string }
   | { kind: Exclude<SqliteSchemaObjectKind, "table">; name?: undefined };
 type Params = { connectionId?: string; target?: Target };
-type Action = "renameTable" | "renameColumn" | "addColumn" | "dropColumn" | "dropObject" | "defineObject";
+type Action = "renameTable" | "renameColumn" | "addColumn" | "replaceTableDefinition" | "reorderColumns" | "changeColumnType" | "dropColumn" | "dropObject" | "defineObject";
 
 const inputClass = "min-w-0 rounded border bg-background px-2 py-1";
 const objectNames = { table: "表", view: "视图", trigger: "触发器", index: "索引" };
@@ -67,6 +67,9 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
   const [name, setName] = useState(target.name ?? "");
   const [selectedColumn, setSelectedColumn] = useState("");
   const [column, setColumn] = useState<SqliteColumnDefinition>({ name: "", columnType: "text", notNull: false, unique: false });
+  const [order, setOrder] = useState<string[]>([]);
+  const [newType, setNewType] = useState<SqliteColumnType>("text");
+  const [progress, setProgress] = useState<SchemaMigrationProgress>();
   const [definition, setDefinition] = useState(current?.ddl ?? "");
   const [baseVersion, setBaseVersion] = useState(version);
   const [dirty, setDirty] = useState(false);
@@ -82,6 +85,8 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
     setAction(initialAction);
     setName(target.name ?? "");
     setSelectedColumn("");
+    setOrder([]);
+    setNewType("text");
     setColumn({ name: "", columnType: "text", notNull: false, unique: false });
     setDefinition(current?.ddl ?? "");
     setBaseVersion(version);
@@ -110,6 +115,9 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
         case "renameTable": return { kind: action, table: target.name, name };
         case "renameColumn": return { kind: action, table: target.name, column: selectedColumn, name };
         case "addColumn": return { kind: action, table: target.name, column };
+        case "replaceTableDefinition": return { kind: action, table: target.name, ddl: definition };
+        case "reorderColumns": return { kind: action, table: target.name, columns: order };
+        case "changeColumnType": return { kind: action, table: target.name, column: selectedColumn, columnType: newType };
         case "dropColumn": return { kind: action, table: target.name, column: selectedColumn };
       }
     } else if (action === "defineObject") {
@@ -145,9 +153,10 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
     if (!preview || readOnly || preview.plan.schemaVersion !== version) return;
     const token = crypto.randomUUID();
     setOperation(token);
+    setProgress(undefined);
     setError(undefined);
     try {
-      const result = await commitSchemaChange(connectionId, token, preview.change, preview.plan.schemaVersion);
+      const result = await commitSchemaChange(connectionId, token, preview.change, preview.plan.schemaVersion, setProgress);
       reset();
       setCompleted(true);
       refreshConnectionTables(connectionId, result.affectedObjects[0] ?? "");
@@ -176,6 +185,8 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
         <select className={inputClass} value={action} onChange={event => {
           const next = event.target.value as Action;
           update(setAction, next);
+          if (next === "replaceTableDefinition") setDefinition(current?.ddl ?? "");
+          if (next === "reorderColumns") setOrder(current?.columns.map(item => item.name) ?? []);
           if (next === "renameTable" || next === "renameColumn") setName("");
           else setName(target.name ?? "");
         }}>
@@ -183,12 +194,15 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
             <option value="renameTable">重命名表</option>
             <option value="renameColumn">重命名字段</option>
             <option value="addColumn">新增字段</option>
+            <option value="changeColumnType">修改字段类型</option>
+            <option value="reorderColumns">调整字段顺序</option>
+            <option value="replaceTableDefinition">编辑约束与完整表定义</option>
             <option value="dropColumn">删除字段</option>
           </> : <option value="defineObject">替换定义</option>}
           <option value="dropObject">删除{objectNames[target.kind]}</option>
         </select>
       </label>}
-      {(action === "dropColumn" || action === "renameColumn") && <label className="flex items-center gap-2">字段
+      {(action === "dropColumn" || action === "renameColumn" || action === "changeColumnType") && <label className="flex items-center gap-2">字段
         <select className={inputClass} value={selectedColumn} onChange={event => update(setSelectedColumn, event.target.value)}>
           <option value="">选择字段</option>
           {current?.columns.map(item => <option key={item.cid} value={item.name}>{item.name}</option>)}
@@ -197,6 +211,26 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
       {(action === "renameColumn" || action === "renameTable" || target.name === undefined) && <label className="flex items-center gap-2">名称
         <input className={inputClass} value={name} maxLength={1024} onChange={event => update(setName, event.target.value)} />
       </label>}
+      {action === "changeColumnType" && <label className="flex items-center gap-2">新类型
+        <select className={inputClass} value={newType} onChange={event => update(setNewType, event.target.value as SqliteColumnType)}>
+          {types.map(type => <option key={type} value={type}>{type.toUpperCase()}</option>)}
+        </select>
+      </label>}
+      {action === "reorderColumns" && <ol className="space-y-1">
+        {order.map((field, index) => <li className="flex flex-wrap items-center gap-2 rounded border px-2 py-1" key={field}>
+          <span className="min-w-0 flex-1 break-all">{field}</span>
+          {([-1, 1] as const).map(direction => {
+            const destination = index + direction;
+            return <Button key={direction} variant="ghost" size="xs"
+              disabled={destination < 0 || destination >= order.length}
+              onClick={() => {
+                const updated = order.slice();
+                [updated[index], updated[destination]] = [updated[destination], updated[index]];
+                update(setOrder, updated);
+              }}>{direction < 0 ? "上移" : "下移"}</Button>;
+          })}
+        </li>)}
+      </ol>}
       {action === "addColumn" && <div className="flex flex-wrap items-center gap-2">
         <input aria-label="字段名称" className={inputClass} value={column.name}
           maxLength={1024} onChange={event => update(setColumn, { ...column, name: event.target.value })} />
@@ -206,9 +240,9 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
         </select>
         <label><input type="checkbox" checked={column.notNull}
           onChange={event => update(setColumn, { ...column, notNull: event.target.checked })} /> NOT NULL</label>
-        <ColumnDefaultControl value={column.default} onChange={value => update(setColumn, { ...column, default: value })} />
+        <ColumnConstraints adding column={column} onChange={patch => update(setColumn, { ...column, ...patch })} />
       </div>}
-      {action === "defineObject" && <label className="block">完整 CREATE 定义
+      {(action === "defineObject" || action === "replaceTableDefinition") && <label className="block">完整 CREATE 定义
         <textarea className={`${inputClass} mt-1 block w-full font-mono`} rows={10} value={definition}
           maxLength={65536} spellCheck={false} onChange={event => update(setDefinition, event.target.value)} />
       </label>}
@@ -226,13 +260,22 @@ function SchemaDesigner({ id, connectionId, readOnly, target, current, version }
     {preview && <div className="mt-4 space-y-2">
       <p>受影响对象：{preview.plan.affectedObjects.join("、")}</p>
       <ul className="list-inside list-disc">{preview.plan.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+      {preview.plan.definitionBefore && preview.plan.definitionAfter && (
+        <div className="grid gap-2 lg:grid-cols-2">
+          <div className="min-w-0"><h3>变更前</h3><pre className="max-h-48 overflow-auto rounded border bg-muted p-2">{preview.plan.definitionBefore}</pre></div>
+          <div className="min-w-0"><h3>变更后</h3><pre className="max-h-48 overflow-auto rounded border bg-muted p-2">{preview.plan.definitionAfter}</pre></div>
+        </div>
+      )}
       <pre className="max-h-72 overflow-auto rounded border bg-muted p-3">{preview.plan.sql.join("\n")}</pre>
       <Button variant={preview.plan.destructive ? "destructive" : "default"}
         disabled={busy || readOnly || preview.plan.schemaVersion !== version}
-        onClick={() => void apply()}>{preview.plan.destructive ? "确认永久删除" : "确认应用"}</Button>
+        onClick={() => void apply()}>{preview.plan.destructive ? "确认永久删除" : preview.plan.requiresBackup ? "选择备份文件并应用" : "确认应用"}</Button>
     </div>}
     {operation && <div className="mt-3 flex items-center gap-2">
-      <span role="status">{cancelling ? "正在取消，等待事务结果…" : "正在应用结构变更…"}</span>
+      <span role="status">{cancelling ? "正在取消，等待事务结果…" :
+        progress?.stage === "backup" ? `正在备份：${progress.completed} / ${progress.total} 页` :
+        progress?.stage === "applying" ? `正在执行第 ${progress.completed + 1} / ${progress.total} 步` :
+        progress?.stage === "verifying" ? "正在检查完整性和外键…" : "正在准备结构变更…"}</span>
       <Button size="sm" variant="outline" disabled={cancelling} onClick={() => {
         setCancelling(true);
         void cancelSchemaChange(connectionId, operation).catch(failure => {

@@ -1,7 +1,8 @@
 //! Tauri-only adapter: all potentially blocking SQLite I/O runs off the UI executor.
 
 use std::sync::Arc;
-use tauri::State;
+use tauri::{State, WebviewWindow, ipc::Channel};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::connections::{ConnectionInfo, ConnectionManager};
 use crate::error::{AppError, AppErrorCode};
@@ -10,7 +11,7 @@ use anandb_driver_sqlite::{
     browse::{Page, ResultInfo, TableRequest},
     ddl::{CreateTable, CreateTablePlan},
     edit::{EditRequest, EditResult, MAX_EDIT_BYTES},
-    schema_change::{SchemaChange, SchemaChangePlan},
+    schema_change::{SchemaChange, SchemaChangePlan, SchemaMigrationProgress},
 };
 
 #[tauri::command]
@@ -114,18 +115,50 @@ pub async fn plan_sqlite_schema_change(
 
 #[tauri::command]
 pub async fn commit_sqlite_schema_change(
+    window: WebviewWindow,
     manager: State<'_, Arc<ConnectionManager>>,
     id: String,
     operation_id: String,
     payload: String,
     expected_version: i64,
+    progress: Channel<SchemaMigrationProgress>,
 ) -> Result<SchemaChangePlan, AppError> {
     let change = parse_schema_change(&payload)?;
-    let manager = Arc::clone(manager.inner());
+    let worker = manager.worker(&id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        manager
-            .worker(&id)?
-            .commit_schema_change(operation_id, change, expected_version)
+        let backup = if change.requires_backup() {
+            let path = window
+                .dialog()
+                .file()
+                .set_parent(&window)
+                .set_title("保存 SQLite 迁移前备份")
+                .set_file_name("schema-backup.sqlite")
+                .add_filter("SQLite", &["sqlite", "sqlite3", "db"])
+                .blocking_save_file()
+                .ok_or_else(|| {
+                    AppError::new(
+                        AppErrorCode::ResultCancelled,
+                        "Backup file selection cancelled",
+                    )
+                })?
+                .into_path()
+                .map_err(|_| {
+                    AppError::new(AppErrorCode::InvalidArgument, "Choose a local backup file")
+                })?;
+            Some(path)
+        } else {
+            None
+        };
+        worker
+            .commit_schema_change(
+                operation_id,
+                change,
+                expected_version,
+                backup,
+                move |event| {
+                    let _ = progress.send(event);
+                },
+            )
             .map_err(|reason| AppError::new(AppErrorCode::QueryFailed, reason))
     })
     .await
