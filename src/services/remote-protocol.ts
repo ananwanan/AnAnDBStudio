@@ -1,3 +1,4 @@
+import type { RemoteImportPreview } from "./remote-import-protocol";
 import { isRecord, isUint } from "./result-values";
 import type { SshRequest } from "./ssh-connections";
 
@@ -136,6 +137,8 @@ export interface RemoteCommands {
   cancel_remote_query: { args: { id: string; job: string }; result: void };
   get_remote_result_page: { args: { id: string; job: string; set: number; offset: number; limit: number }; result: RemoteResultPage };
   browse_remote_table: { args: { id: string; request: RemoteBrowseRequest }; result: RemoteTablePage };
+  preview_remote_jsonl: { args: { id: string; namespace: string; table: string }; result: RemoteImportPreview | null };
+  apply_remote_jsonl: { args: { id: string; previewId: string; confirmed: boolean }; result: number };
 }
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length <= 131072;

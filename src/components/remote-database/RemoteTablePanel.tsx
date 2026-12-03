@@ -7,6 +7,7 @@ import { editPostgresTable } from "@/services/postgres-mutations";
 import { postgresWritableType } from "@/services/postgres-mutation-protocol";
 import { editMySqlTable } from "@/services/mysql-mutations";
 import { RemoteRowEditor, mysqlWritableType } from "./RemoteRowEditor";
+import { RemoteImportPanel } from "./RemoteImportPanel";
 import { RemoteGrid } from "./RemoteGrid";
 
 export interface RemoteTablePanelParams { connectionId?: string; namespace?: string; table?: string; object?: RemoteSchemaObject }
@@ -63,6 +64,7 @@ export function RemoteTablePanel({ params, api }: IDockviewPanelProps<RemoteTabl
   const columnsChanged = !!data && !!object && (data.columns.length !== object.columns.length ||
     data.columns.some((column, index) => column.name !== object.columns[index]?.name));
   const editingUnavailable = !connection.connected || schemaChanged || columnsChanged;
+  const importable = editable && !editingUnavailable;
   const hasMore = data && (data.result.rows.length > PAGE || data.result.nextOffset !== null);
 
   return <section className="flex h-full min-h-0 flex-col text-sm" aria-label="远程表数据">
@@ -100,6 +102,9 @@ export function RemoteTablePanel({ params, api }: IDockviewPanelProps<RemoteTabl
         saveChanges={postgres ? editPostgresTable : editMySqlTable}
         columnType={postgres ? postgresWritableType : mysqlWritableType} onCommitted={() => setRevision(previous => previous + 1)} />
     </details>}
+    {id && namespace && table && importable && <RemoteImportPanel
+      key={JSON.stringify([id, namespace, table])} id={id} panelId={api.id} namespace={namespace} table={table}
+      onImported={() => setRevision(previous => previous + 1)} />}
     {pending && <p role="status" className="p-2">读取中…</p>}
     {error && <p role="alert" className="p-2 text-destructive">{error}</p>}
     {data && !pending && <div className="min-h-0 flex-1"><RemoteGrid id={id ?? ""} columns={data.columns} rows={rows} offset={offset} /></div>}
